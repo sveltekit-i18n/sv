@@ -55,8 +55,10 @@ name that Kit reads instead, such as `src/hooks.server/index.ts`.
 - `src/app.html`: `lang="%lang%"` and `dir="%dir%"` on `<html>`.
 - With `routing: prefix`: `src/lib/locale.ts` (the locale helpers) and the
   `locale` matcher in `src/params.ts`. The demo page goes under the optional
-  `[[lang=locale]]` segment. Your own routes stay where they are; move them
-  under that segment to serve them in every locale.
+  `[[lang=locale]]` segment, with a load that links home in the locale shown
+  once your home page is served under that segment, and the root before.
+  Your own routes stay where they are; move them under that segment to serve
+  them in every locale.
 - With `routing: translated`: the `pathnames` of `src/lib/i18n.ts`, a
   catch-all that serves every page at its own pathname in the first locale
   and under `/<locale>` in the others, which you then translate page by page;
