@@ -204,12 +204,42 @@ export const messages = (settings: Settings, locale: string): Record<string, str
   };
 };
 
+/**
+ * The prefixed demo page's load: its home link, which keeps the locale shown
+ * only where the home page is served under the locale segment, and goes to the
+ * root otherwise. It runs on the server too, so a page without JavaScript and
+ * a prerendered one get the link the browser would.
+ */
+export const demoLoad = (language: Language): string => {
+  const ts = language === 'ts';
+  return `import { match, resolve } from '$app/paths';
+${ts ? "import type { Path } from '$app/types';\n" : ''}
+import { localeOf, pathOf } from '#lib/locale.js';
+${ts ? "import type { PageLoad } from './$types';\n" : ''}
+// The home page under \`[[lang=locale]]\`, groups above and below it included.
+// Another route that takes \`/cs\`, such as \`[slug]\`, is not the home page.
+const HOME = /^(?:\\/\\([^/]*\\))*\\/\\[\\[lang=locale\\]\\](?:\\/\\([^/]*\\))*$/;
+
+// \`/cs\` serves the home page only once it sits under \`[[lang=locale]]\`, so the
+// link keeps the locale where that route matches, and goes to the root otherwise.
+${ts ? 'export const load: PageLoad = async ({ url }) => {' : "/** @type {import('./$types').PageLoad} */\nexport const load = async ({ url }) => {"}
+\tconst prefixed = pathOf('/', localeOf(url.pathname));
+\tconst found = await match(resolve(${ts ? 'prefixed as Path' : "/** @type {import('$app/types').Path} */ (prefixed)"})).catch(() => null);
+\treturn { home: found && HOME.test(found.id) ? prefixed : '/' };
+};
+`;
+};
+
 export const json = (data: Record<string, string>): string => `${JSON.stringify(data, null, '\t')}\n`;
 
 /** What lets a link through eslint-plugin-svelte's `no-navigation-without-resolve`, which takes only a `resolve()` call. */
 const UNRESOLVED = '<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->';
 
-/** The demo page: a translated greeting and a language switcher, read the way the selected extensions hand the instance out. */
+/**
+ * The demo page: a translated greeting and a language switcher, read the way
+ * the selected extensions hand the instance out. Under `routing: prefix`, its
+ * home link is the one `demoLoad` gives it.
+ */
 export const demoPage = (settings: Settings, language: Language): string => {
   const ts = language === 'ts';
   const { routing, extensions } = settings;
@@ -220,7 +250,7 @@ export const demoPage = (settings: Settings, language: Language): string => {
   const imports = [
     ...(routing === 'translated' ? [] : ["import { resolve } from '$app/paths';"]),
     ...(routed ? ["import { page } from '$app/state';"] : []),
-    ...(routing === 'prefix' && ts ? ["import type { Path } from '$app/types';"] : []),
+    ...(routing === 'prefix' && ts ? ["import type { Path } from '$app/types';", "import type { PageProps } from './$types';"] : []),
     '',
     routing === 'translated' ? "import { delocalize, get, localizeHref } from '#lib/i18n.js';" : "import { get } from '#lib/i18n.js';",
     ...(routing === 'prefix' ? ["import { LOCALES, localeOf, pathOf, routeOf } from '#lib/locale.js';"] : []),
@@ -250,14 +280,16 @@ export const demoPage = (settings: Settings, language: Language): string => {
 {/each}`;
     home = `localizeHref('/', ${active})`;
   } else if (routing === 'prefix') {
-    script = `${read}
+    script = `${ts ? 'let { data }: PageProps = $props();' : "/** @type {import('./$types').PageProps} */\nlet { data } = $props();"}
+
+${read}
 
 const current = $derived(localeOf(page.url.pathname));
 const route = $derived(routeOf(page.url.pathname, current));`;
     switcher = `{#each LOCALES as target (target)}
 \t<a href={resolve(${path('pathOf(route, target)')})} aria-current={target === current ? 'page' : undefined}>{target}</a>
 {/each}`;
-    home = `resolve(${path("pathOf('/', current)")})`;
+    home = `resolve(${path('data.home')})`;
   } else {
     const set = stores ? 'locale.set(target)' : 'i18n.locale = target';
     const persist = routing === 'cookie'

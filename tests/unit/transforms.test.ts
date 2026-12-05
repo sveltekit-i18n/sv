@@ -929,4 +929,15 @@ describe('demo link', () => {
     expect(again).toContain("resolve('/demo/sveltekit-i18n')");
     expect(prefix(again as string)).toBe(output);
   });
+
+  test('names the home page by its pathname, which it keeps under the locale segment, once', () => {
+    const [, links] = defineDemoPage('sveltekit-i18n', 'ts', 'src/routes').links;
+    const first = links('') as string;
+    expect(first).toContain("href={resolve('/')}");
+
+    const prefix = prefixDemoLink('ts', '/[[lang=locale]]/demo/sveltekit-i18n');
+    const output = prefix(first) as string;
+    expect(/<a\s+class="home"[^>]*>home<\/a>/.exec(output)?.[0]).toMatchInlineSnapshot('"<a class="home" href={resolve(\'\')}>home</a>"');
+    expect(prefix(output)).toBe(false);
+  });
 });

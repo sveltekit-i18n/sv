@@ -17,7 +17,7 @@ import { defineAddon } from 'sv';
 import { UNPARSED, exportedNames, importNamed } from './ast.js';
 import { readBase } from './base.js';
 import { prefixDemoLink } from './demo.js';
-import { demoPage, extractParams, i18nModule, json, localeModule, messages, paramsModule } from './generate.js';
+import { demoLoad, demoPage, extractParams, i18nModule, json, localeModule, messages, paramsModule } from './generate.js';
 import { hooksServer, hooksUniversal } from './hooks.js';
 import { newLayout, rootLayout } from './layout.js';
 import { layoutLoad } from './load.js';
@@ -323,7 +323,14 @@ export default defineAddon({
         }
         : links));
       sv.file(page.layout[0], guarded(page.layout[0], page.layout[1]));
-      sv.file(`${directory.kitRoutes}${route}/+page.svelte`, create(() => demoPage(settings, language)));
+      const pagePath = `${directory.kitRoutes}${route}/+page.svelte`;
+      // The prefixed page reads its home link off its own load, so it is written only beside it.
+      const load = routing === 'prefix'
+        ? ['+page.js', '+page.ts', '+page.server.js', '+page.server.ts'].find((name) => fileExists(cwd, `${directory.kitRoutes}${route}/${name}`))
+        : undefined;
+      if (load && !fileExists(cwd, pagePath)) skipper(pagePath)(`the route has a \`${load}\` of its own, which the demo page does not read its home link from.`);
+      else sv.file(pagePath, create(() => demoPage(settings, language)));
+      if (routing === 'prefix' && !load) sv.file(`${directory.kitRoutes}${route}/+page.${language}`, create(() => demoLoad(language)));
     }
 
     // Last: a project that depends on the core is one a later run refuses.

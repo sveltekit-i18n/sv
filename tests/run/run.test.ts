@@ -5,7 +5,8 @@ import { add } from 'sv';
 import { describe, expect, inject, test } from 'vitest';
 
 import addon from '../../src/index.js';
-import { edit, fromTemplate, read, tree } from '../setup/project.js';
+import { demoLoad } from '../../src/generate.js';
+import { edit, fromTemplate, read, tree, write } from '../setup/project.js';
 
 /** Every option, as the command line hands them on once it has asked for the missing ones. */
 const DEFAULTS = { locales: 'en', format: 'curly', routing: 'cookie', typegen: true, extensions: [], demo: true };
@@ -295,6 +296,26 @@ describe('leaves a file alone, and says so', () => {
 });
 
 describe('writes', () => {
+  test('a prefixed demo whose load gives it its home link, whichever route serves the home page', async () => {
+    const prefix = { ...DEFAULTS, locales: 'en,cs', routing: 'prefix' };
+    const dir = 'src/routes/[[lang=locale]]/demo/sveltekit-i18n';
+    const cwd = project('home-load');
+    expect(await run(cwd, prefix)).toBe('success');
+    expect(read(cwd, `${dir}/+page.svelte`)).toContain('href={resolve(data.home as Path)}');
+    expect(read(cwd, `${dir}/+page.ts`)).toBe(demoLoad('ts'));
+    expect(read(cwd, 'src/routes/demo/DemoLinks.svelte')).toContain("href={resolve('')}");
+
+    // A load of the project's own gives no home link, so the page is not written beside it.
+    for (const name of ['+page.js', '+page.server.ts']) {
+      const own = project(`home-own-${name}`, (root) => write(root, `${dir}/${name}`, 'export const load = () => ({});\n'));
+      expect(await run(own, prefix)).toBe('success');
+      expect(fs.existsSync(path.join(own, `${dir}/+page.svelte`)), name).toBe(false);
+      expect(fs.existsSync(path.join(own, `${dir}/+page.ts`)), name).toBe(false);
+      expect(read(own, `${dir}/${name}`)).toBe('export const load = () => ({});\n');
+      expect(nextSteps(prefix).join('\n')).toContain(`the route has a \`${name}\` of its own`);
+    }
+  });
+
   test('the demo messages in English, marking those of every other language for translating', async () => {
     const cwd = project('messages');
     expect(await run(cwd, { ...DEFAULTS, locales: 'cs,en-GB' })).not.toBeInstanceOf(Array);
