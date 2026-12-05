@@ -17,7 +17,7 @@ import { defineAddon } from 'sv';
 import { UNPARSED, exportedNames, importNamed } from './ast.js';
 import { readBase } from './base.js';
 import { prefixDemoLink } from './demo.js';
-import { demoPage, extractParams, i18nModule, json, localeModule, messages, paramsModule } from './generate.js';
+import { demoLoad, demoPage, extractParams, i18nModule, json, localeModule, messages, paramsModule } from './generate.js';
 import { hooksServer, hooksUniversal } from './hooks.js';
 import { newLayout, rootLayout } from './layout.js';
 import { layoutLoad } from './load.js';
@@ -31,6 +31,8 @@ const DOCS = 'https://sveltekit-i18n.github.io';
 const UPGRADE = 'https://github.com/sveltekit-i18n/lib/blob/master/docs/TROUBLESHOOTING.md#upgrading-from-v2';
 const EXAMPLE = 'https://github.com/sveltekit-i18n/lib/tree/master/examples/locale-router-advanced';
 const TRANSLATED_DOCS = 'https://github.com/sveltekit-i18n/base/blob/master/docs/README.md#translated-pathnames';
+/** `sveltekit-i18n`'s own section, which imports from it and defers the redirect and `hreflang` to the core's. */
+const CURLY_TRANSLATED_DOCS = 'https://github.com/sveltekit-i18n/lib/blob/master/docs/README.md#translated-pathnames';
 const TRANSLATED_EXAMPLE = 'https://github.com/sveltekit-i18n/lib/tree/master/examples/translated-paths';
 
 /**
@@ -189,7 +191,7 @@ export default defineAddon({
       }
       const missing = names && needed.filter((name) => !names.includes(name));
       if (missing?.length) {
-        return cancel(`\`${i18nPath}\` exists already and does not export ${missing.map((name) => `\`${name}\``).join(', ')}. Move it out of the way for \`routing: translated\`, or pass \`pathnames\` to \`defineI18n\` as ${TRANSLATED_DOCS} shows.`);
+        return cancel(`\`${i18nPath}\` exists already and does not export ${missing.map((name) => `\`${name}\``).join(', ')}. Move it out of the way for \`routing: translated\`, or pass \`pathnames\` to \`defineI18n\` as ${format.id === 'curly' ? CURLY_TRANSLATED_DOCS : TRANSLATED_DOCS} shows.`);
       }
     }
 
@@ -323,7 +325,14 @@ export default defineAddon({
         }
         : links));
       sv.file(page.layout[0], guarded(page.layout[0], page.layout[1]));
-      sv.file(`${directory.kitRoutes}${route}/+page.svelte`, create(() => demoPage(settings, language)));
+      const pagePath = `${directory.kitRoutes}${route}/+page.svelte`;
+      // The prefixed page reads its home link off its own load, so it is written only beside it.
+      const load = routing === 'prefix'
+        ? ['+page.js', '+page.ts', '+page.server.js', '+page.server.ts'].find((name) => fileExists(cwd, `${directory.kitRoutes}${route}/${name}`))
+        : undefined;
+      if (load && !fileExists(cwd, pagePath)) skipper(pagePath)(`the route has a \`${load}\` of its own, which the demo page does not read its home link from.`);
+      else sv.file(pagePath, create(() => demoPage(settings, language)));
+      if (routing === 'prefix' && !load) sv.file(`${directory.kitRoutes}${route}/+page.${language}`, create(() => demoLoad(language)));
     }
 
     // Last: a project that depends on the core is one a later run refuses.

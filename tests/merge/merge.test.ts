@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { expect as playwrightExpect } from '@playwright/test';
 import { add } from 'sv';
 
@@ -14,10 +17,15 @@ const expectPage = playwrightExpect.configure({ timeout: 15_000 });
 /**
  * A project with its own `handle`, both layout loads, a page that reads what
  * they return, a `params` file and universal hooks: the add-on merges into
- * each. With translated pathnames, the page is in no `[[lang]]` tree.
+ * each. With translated pathnames, the page is in no `[[lang]]` tree; with
+ * prefixed ones, the home page is in it too.
  */
 const existing = (cwd: string, ts: boolean, translated: boolean): void => {
   const ext = ts ? 'ts' : 'js';
+  if (!translated) {
+    write(cwd, 'src/routes/[[lang=locale]]/+page.svelte', read(cwd, 'src/routes/+page.svelte'));
+    fs.rmSync(path.join(cwd, 'src/routes/+page.svelte'));
+  }
   write(cwd, `src/hooks.server.${ext}`, `${ts ? "import type { Handle } from '@sveltejs/kit/hooks';\n\n" : ''}${ts ? 'export const handle: Handle' : "/** @type {import('@sveltejs/kit/hooks').Handle} */\nexport const handle"} = async ({ event, resolve }) => {
 \tconst response = await resolve(event);
 \tresponse.headers.set('x-app', 'own');
@@ -117,4 +125,14 @@ test.concurrent.for(testCases)('merges into the project\'s own files, $kind.type
 
   await page.goto(`${origin}/cs/demo/sveltekit-i18n`);
   await expectPage(page.locator('h1')).toHaveText('[cs] Hello, World!');
+
+  // The demo links the home page in the locale shown, as rendered and once hydrated.
+  const home = page.getByRole('link', { name: '[cs] Home', exact: true });
+  const followed = async (): Promise<string> => new URL((await home.getAttribute('href')) ?? '', page.url()).href;
+  expect(await followed()).toBe(`${origin}/cs`);
+  await page.waitForLoadState('networkidle');
+  expect(await followed()).toBe(`${origin}/cs`);
+  await home.click();
+  await expectPage(page).toHaveURL(`${origin}/cs`);
+  await expectPage(page.locator('html')).toHaveAttribute('lang', 'cs');
 });
