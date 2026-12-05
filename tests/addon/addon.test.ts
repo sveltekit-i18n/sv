@@ -22,14 +22,19 @@ type Case = {
   extensions?: ('typed-access' | 'html' | 'markdown' | 'stores')[];
   /** `kit.paths.base`, set before the add-on runs. */
   base?: string;
+  /** Moves the home page under the locale segment after the add-on runs, as its next steps ask. */
+  moved?: boolean;
+  /** A top-level `[slug]` page, which takes `/cs` while the home page is not under the locale segment. */
+  slug?: boolean;
 };
 
 /** What each kind asks for; `defaults` states nothing, so every option takes its default. */
 const CASES: Record<string, Case> = {
   defaults: { locales: ['en'] },
   cookie: { locales: ['en', 'cs'] },
-  prefix: { locales: ['en', 'cs'], routing: 'prefix' },
+  prefix: { locales: ['en', 'cs'], routing: 'prefix', slug: true },
   'prefix-base': { locales: ['en', 'cs'], routing: 'prefix', base: '/app' },
+  'prefix-moved': { locales: ['en', 'cs'], routing: 'prefix', moved: true },
   translated: { locales: ['en', 'cs'], routing: 'translated' },
   'translated-base': { locales: ['en', 'cs'], routing: 'translated', base: '/app', format: 'icu', extensions: ['stores'] },
   custom: { locales: ['en', 'cs'], routing: 'custom' },
@@ -141,7 +146,7 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   const cwd = ctx.cwd(testCase);
   const type = testCase.kind.type;
   const settings = CASES[type];
-  const { locales, format = 'curly', routing = 'cookie', typegen = true, extensions = [], base = '' } = settings;
+  const { locales, format = 'curly', routing = 'cookie', typegen = true, extensions = [], base = '', moved = false, slug = false } = settings;
   const ts = testCase.variant === 'kit-ts';
 
   // The files and the dependencies.
@@ -175,6 +180,12 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
     // The demo page where a visitor's pathname reaches it, as a switcher in an app's layout does.
     const demo = 'src/routes/demo/sveltekit-i18n/+page.svelte';
     write(cwd, 'src/routes/[segment]/+page.svelte', read(cwd, demo));
+  }
+
+  if (slug) write(cwd, 'src/routes/[slug]/+page.svelte', '<h1>Slug</h1>\n');
+  if (moved) {
+    write(cwd, 'src/routes/[[lang=locale]]/+page.svelte', read(cwd, 'src/routes/+page.svelte'));
+    fs.rmSync(path.join(cwd, 'src/routes/+page.svelte'));
   }
 
   const warnings: string[] = [];
@@ -235,8 +246,22 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
     const html = await response!.text();
     expect(html).toContain(`lang="${second}"`);
     expect(visible(html)).toContain(greeting(second));
-    await expectPage(page.getByRole('link', { name: `[${second}] Home`, exact: true })).toHaveAttribute('href', `${base}/${second}`);
+    // The home link leads to the home page: in the locale shown once a route serves it there, and at
+    // the root under `routing: prefix` while the app has no home page under the locale segment. Kit
+    // writes a link relative to the page, and the server's link has to be the hydrated page's.
+    const kept = translated !== undefined || moved;
+    const target = (kept ? at(`/${second}`) : at('/')).replace(/\/$/, '');
+    const home = page.getByRole('link', { name: `[${second}] Home`, exact: true });
+    const followed = async (): Promise<string> => new URL((await home.getAttribute('href')) ?? '', page.url()).href.replace(/\/$/, '');
+    expect(await followed()).toBe(target);
+    await page.waitForLoadState('networkidle');
+    expect(await followed()).toBe(target);
+    await home.click();
+    await expectPage.poll(() => page.url().replace(/\/$/, '')).toBe(target);
+    await expectPage(page.locator('h1')).toHaveText('Welcome to SvelteKit');
+    await expectPage(page.locator('html')).toHaveAttribute('lang', kept ? second : first);
 
+    await page.goto(at(own));
     await page.getByRole('link', { name: first, exact: true }).click();
     await expectPage(page).toHaveURL(at('/demo/sveltekit-i18n'));
     expect(await heading(page)).toBe(greeting(first));
