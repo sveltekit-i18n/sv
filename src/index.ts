@@ -31,6 +31,8 @@ const DOCS = 'https://sveltekit-i18n.github.io';
 const UPGRADE = 'https://github.com/sveltekit-i18n/lib/blob/master/docs/TROUBLESHOOTING.md#upgrading-from-v2';
 const EXAMPLE = 'https://github.com/sveltekit-i18n/lib/tree/master/examples/locale-router-advanced';
 const TRANSLATED_DOCS = 'https://github.com/sveltekit-i18n/base/blob/master/docs/README.md#translated-pathnames';
+/** `sveltekit-i18n`'s own section, which imports from it and defers the redirect and `hreflang` to the core's. */
+const CURLY_TRANSLATED_DOCS = 'https://github.com/sveltekit-i18n/lib/blob/master/docs/README.md#translated-pathnames';
 const TRANSLATED_EXAMPLE = 'https://github.com/sveltekit-i18n/lib/tree/master/examples/translated-paths';
 
 /**
@@ -189,7 +191,7 @@ export default defineAddon({
       }
       const missing = names && needed.filter((name) => !names.includes(name));
       if (missing?.length) {
-        return cancel(`\`${i18nPath}\` exists already and does not export ${missing.map((name) => `\`${name}\``).join(', ')}. Move it out of the way for \`routing: translated\`, or pass \`pathnames\` to \`defineI18n\` as ${TRANSLATED_DOCS} shows.`);
+        return cancel(`\`${i18nPath}\` exists already and does not export ${missing.map((name) => `\`${name}\``).join(', ')}. Move it out of the way for \`routing: translated\`, or pass \`pathnames\` to \`defineI18n\` as ${format.id === 'curly' ? CURLY_TRANSLATED_DOCS : TRANSLATED_DOCS} shows.`);
       }
     }
 
