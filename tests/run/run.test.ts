@@ -80,7 +80,11 @@ describe('cancels before any write', () => {
     const i18n = "import { defineI18n } from 'sveltekit-i18n/kit';\n\nexport const { handle, load, use, get } = defineI18n({});\n";
     const [reason] = await cancels(project('i18n-short', (dir) => edit(dir, 'src/lib/i18n.ts', () => i18n)), { routing: 'translated' });
     expect(reason).toContain('`reroute`, `delocalize`, `localizePath`, `localizeHref`');
-    expect(reason).toContain('#translated-pathnames');
+    // The docs of the package the project imports `defineI18n` from.
+    expect(reason).toContain('https://github.com/sveltekit-i18n/lib/blob/master/docs/README.md#translated-pathnames');
+    const icu = project('i18n-short-icu', (dir) => edit(dir, 'src/lib/i18n.ts', () => i18n.replace('sveltekit-i18n/kit', '@sveltekit-i18n/base/kit')));
+    const [icuReason] = await cancels(icu, { routing: 'translated', format: 'icu' });
+    expect(icuReason).toContain('https://github.com/sveltekit-i18n/base/blob/master/docs/README.md#translated-pathnames');
 
     const based = project('i18n-short-base', (dir) => {
       edit(dir, 'src/lib/i18n.ts', () => i18n.replace('get }', 'get, reroute, delocalize, localizePath, localizeHref }'));
