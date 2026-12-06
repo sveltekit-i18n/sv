@@ -292,9 +292,12 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
     }
     if (rest) {
       // A pathname is no route ID: brackets and parentheses are the visitor's segments, on the server and
-      // in the browser, and a pathname that starts with two slashes links on this site.
+      // in the browser, a pathname that starts with two slashes links on this site, and a locale segment
+      // the `locale` matcher reads decoded (`/c%73`) is that locale.
+      const encoded = `${second.slice(0, -1)}%${second.charCodeAt(second.length - 1).toString(16)}`;
       for (const [pathname, locale, path_] of [
         ['/[x]', first, '/[x]'], [`/${second}/[x]`, second, '/[x]'], ['/(x)', first, '/(x)'], [`/${second}/(x)`, second, '/(x)'], ['//x', first, '/x'],
+        [`/${encoded}/x`, second, '/x'],
       ]) {
         const visited = await page.goto(at(pathname));
         expect(visited!.status()).toBe(200);

@@ -146,10 +146,8 @@ ${doc(['@param {string} pathname'])}const withoutBase = (pathname${t('string')})
 `
     : '';
   const path = basePath ? 'withoutBase(pathname)' : 'pathname';
-  const find = (subject: string): string => `PREFIXED.find((locale) => ${subject} === \`/\${locale}\` || ${subject}.startsWith(\`/\${locale}/\`)) ?? DEFAULT_LOCALE`;
-  const localeOf = basePath
-    ? `{\n\tconst path = ${path};\n\treturn ${find('path')};\n}`
-    : `\n\t${find('pathname')}`;
+  const segment = 'The first segment as the `locale` matcher of `params` receives it: decoded, so a percent-encoded spelling of a locale reads as that locale here too.';
+  const route = 'The path without its locale prefix, however it is spelled, which a link puts under another locale. One leading slash: `//x` would link another host.';
 
   return `export const DEFAULT_LOCALE = ${quote(locales[0])};
 
@@ -165,10 +163,24 @@ ${doc(['@param {string} value', '@returns {value is Locale}'])}export const isPr
 
 ${doc(['@param {string} locale'])}export const prefixOf = (locale${t('string')})${t('string')} => (locale === DEFAULT_LOCALE ? '' : \`/\${locale}\`);
 ${base}
-${doc(['@param {string} pathname', '@returns {Locale}'])}export const localeOf = (pathname${t('string')})${t('Locale')} =>${basePath ? ' ' : ''}${localeOf};
+${ts ? `/** ${segment} */\n` : ''}${doc([segment, '@param {string} pathname'])}const segmentOf = (pathname${t('string')})${t('string')} => {
+\tconst [, segment = ''] = ${path}.split('/');
+\ttry {
+\t\treturn decodeURIComponent(segment);
+\t} catch {
+\t\treturn segment;
+\t}
+};
 
-${ts ? '/** The path without its locale prefix, which a link puts under another locale. One leading slash: `//x` would link another host. */\n' : ''}${doc(['The path without its locale prefix, which a link puts under another locale. One leading slash: `//x` would link another host.', '@param {string} pathname', '@param {string} locale'])}export const routeOf = (pathname${t('string')}, locale${t('string')})${t('string')} =>
-\t${path}.replace(prefixOf(locale), '').replace(/^\\/+/, '/') || '/';
+${doc(['@param {string} pathname', '@returns {Locale}'])}export const localeOf = (pathname${t('string')})${t('Locale')} => {
+\tconst segment = segmentOf(pathname);
+\treturn isPrefixed(segment) ? segment : DEFAULT_LOCALE;
+};
+
+${ts ? `/** ${route} */\n` : ''}${doc([route, '@param {string} pathname', '@param {string} locale'])}export const routeOf = (pathname${t('string')}, locale${t('string')})${t('string')} => {
+\tconst path = ${path};
+\treturn (prefixOf(locale) ? path.replace(/^\\/[^/]*/, '') : path).replace(/^\\/+/, '/') || '/';
+};
 
 ${ts ? `/** \`route\` under \`locale\`'s prefix: \`/${example(locales)}/about\`, and \`/about\` in the default locale. */\n` : ''}${doc([`\`route\` under \`locale\`'s prefix: \`/${example(locales)}/about\`, and \`/about\` in the default locale.`, '@param {string} route', '@param {string} locale'])}export const pathOf = (route${t('string')}, locale${t('string')})${t('string')} =>
 \t\`\${prefixOf(locale)}\${route === '/' ? '' : route}\` || '/';
