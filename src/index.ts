@@ -48,6 +48,8 @@ const report = {
   stub: '',
   /** The TypeScript modules of the `locale` matcher, which Kit's build imports with Node itself. */
   stripped: [] as string[],
+  /** The project's own `$lib/locale`, kept for `routing: prefix`. */
+  locale: '',
 };
 
 const extensionOf = (path: string): Language => (path.endsWith('.ts') ? 'ts' : 'js');
@@ -148,6 +150,7 @@ export default defineAddon({
     report.i18n = '';
     report.stub = '';
     report.stripped = [];
+    report.locale = '';
 
     // Every check that can cancel runs before the first write: `cancel()`
     // undoes nothing `sv.file()` wrote.
@@ -216,6 +219,7 @@ export default defineAddon({
         if (missing?.length) {
           return cancel(`\`${localePath}\` exists already and does not export ${missing.map((name) => `\`${name}\``).join(', ')}. Move it out of the way for \`routing: prefix\`.`);
         }
+        report.locale = localePath;
       }
     }
 
@@ -364,6 +368,9 @@ export default defineAddon({
         `Move your routes under ${color.route(`${directory.kitRoutes}/[[lang=locale]]/`)}, so each page answers in every locale, and link to a page in a locale with \`localizeHref(pathOf(path, locale), locale)\`: \`pathOf\` from ${color.path('#lib/locale')}, \`localizeHref\` from ${color.path('#lib/i18n')}. It carries the base path, so the link takes no \`resolve()\`, which reads a path with a leading slash as a route ID, \`[slug]\` and \`(group)\` included. eslint-plugin-svelte's \`no-navigation-without-resolve\` asks for one, so disable it on the link's line${settings.demo ? ', as the demo does' : ''}.`,
         `A prerendered site lists every locale's pages in \`prerender.entries\`, built from \`LOCALES\`: ${color.website(EXAMPLE)}`,
       );
+      if (report.locale) {
+        steps.push(`${color.path(report.locale)} is your own: its \`localeOf\` must read the first segment decoded, as the \`locale\` matcher receives it, and its \`routeOf\` must drop that segment however it is spelled (\`/c%73\` too) and keep one leading slash, or a link on \`//host/x\` leaves the site.`);
+      }
       if (report.stripped.length) {
         steps.push(`On Node, build on 22.18 or newer (23.6 on Node 23): Kit's build imports ${report.stripped.map((path) => color.path(path)).join(' and ')} with the runtime itself, and Node strips types from those versions on.`);
       }
