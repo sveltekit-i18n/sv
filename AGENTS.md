@@ -58,7 +58,7 @@ Issues for this repo live in the `lib` tracker.
 | `src/generate.ts` | the files the add-on creates: `$lib/i18n`, `$lib/locale`, `params`, the messages and the demo page |
 | `src/hooks.ts`, `src/load.ts`, `src/layout.ts`, `src/params.ts`, `src/demo.ts` | the transforms that merge into a file the project has already |
 | `src/ast.ts` | what those transforms share: finding an export, unexporting it, `UNPARSED` |
-| `src/base.ts` | reads `kit.paths.base` off the Kit config |
+| `src/config.ts` | reads `paths.base`, `files` and `moduleExtensions` off Kit's options, with Kit's defaults |
 | `src/locales.ts` | parses and canonicalizes the `locales` option |
 | `tests/unit/` | the transforms, the options and the generated demo page, in process |
 | `tests/run/` | `add()` over a project that cancels or skips a file, without an install |

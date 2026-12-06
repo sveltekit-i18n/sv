@@ -1,5 +1,5 @@
-import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { join, posix } from 'node:path';
 
 import {
   color,
@@ -15,7 +15,7 @@ import {
 import { defineAddon } from 'sv';
 
 import { UNPARSED, exportedNames, importNamed } from './ast.js';
-import { readBase } from './base.js';
+import { readKitConfig, type Known } from './config.js';
 import { prefixDemoLink } from './demo.js';
 import { demoLoad, demoPage, extractParams, i18nModule, json, localeModule, messages, paramsModule } from './generate.js';
 import { hooksServer, hooksUniversal } from './hooks.js';
@@ -50,6 +50,10 @@ const report = {
   stripped: [] as string[],
   /** The project's own `$lib/locale`, kept for `routing: prefix`. */
   locale: '',
+  /** The server hooks, once the add-on can tell where Kit reads them. */
+  hooks: '',
+  /** The routes directory. */
+  routes: '',
 };
 
 const extensionOf = (path: string): Language => (path.endsWith('.ts') ? 'ts' : 'js');
@@ -60,14 +64,42 @@ const existing = (cwd: string, base: string, language: Language): string => {
   return [language, other].map((extension) => `${base}.${extension}`).find((path) => fileExists(cwd, path)) ?? `${base}.${language}`;
 };
 
+/** The file Kit's `resolve_entry` finds at `entry`, relative to the project, `undefined` when there is none. */
+const resolveEntry = (cwd: string, entry: string, extensions: string[]): string | undefined => {
+  const full = join(cwd, entry);
+  if (existsSync(full)) {
+    if (statSync(full).isFile()) return entry;
+    const index = `${entry}/index`;
+    if (extensions.some((extension) => existsSync(join(cwd, `${index}${extension}`)))) return resolveEntry(cwd, index, extensions);
+  }
+  const dir = posix.dirname(entry);
+  const name = posix.basename(entry);
+  try {
+    const found = readdirSync(join(cwd, dir)).find((file) => (
+      (file === name || extensions.some((extension) => file === `${name}${extension}`)) && statSync(join(cwd, dir, file)).isFile()
+    ));
+    return found && posix.join(dir, found);
+  } catch {
+    return undefined;
+  }
+};
+
 /**
- * The module Kit reads at `base`, as it resolves the hooks and `params`: the
- * `index` of a directory `base`, else `base` under the first of Kit's module
- * extensions that exists; the project's language when none does.
+ * The module Kit reads at `path`, as it resolves the hooks and `params`:
+ * `path` itself, the `index` of a directory `path`, else `path` under the
+ * first of Kit's module extensions that exists. When none does, `path` if it
+ * names an extension of its own, else `path` under the project's language.
  */
-const kitModule = (cwd: string, base: string, language: Language): string => (
-  [`${base}/index.js`, `${base}/index.ts`, `${base}.js`, `${base}.ts`].find((path) => fileExists(cwd, path)) ?? `${base}.${language}`
-);
+const kitModule = (cwd: string, path: string, extensions: string[], language: Language): string => {
+  const found = resolveEntry(cwd, path, extensions);
+  if (found) return found;
+  if (extensions.some((extension) => path.endsWith(extension))) return path;
+  const preferred = `.${language}`;
+  return `${path}${extensions.includes(preferred) || !extensions[0] ? preferred : extensions[0]}`;
+};
+
+/** Why the add-on wrote nothing where Kit reads a file from, whose path hangs on `option`. */
+const unread = (option: string, todo: string): string => `The add-on cannot read \`${option}\` of Kit's options without running the config, so it cannot tell which file Kit reads and wrote nothing there. ${todo}`;
 
 /** A required parameter named after a locale, or matched by a matcher that is. */
 const LOCALE_PARAM = /^\[(?:(?:lang|language|locale)(?:=[\w-]+)?|[\w-]+=(?:lang|language|locale))\]$/;
@@ -151,6 +183,8 @@ export default defineAddon({
     report.stub = '';
     report.stripped = [];
     report.locale = '';
+    report.hooks = '';
+    report.routes = '';
 
     // Every check that can cancel runs before the first write: `cancel()`
     // undoes nothing `sv.file()` wrote.
@@ -169,7 +203,21 @@ export default defineAddon({
       return cancel(`The project depends on \`${name}\` already. The add-on sets sveltekit-i18n up for the first time; it does not migrate between formats or versions.${old}`);
     }
 
-    const base = readBase(cwd);
+    const { options, base, files, moduleExtensions } = readKitConfig(cwd);
+    if (!options) {
+      return cancel('Kit\'s options could not be read from the Vite config: they must be one object literal passed to a single `sveltekit()` call. Without them the add-on cannot tell where `files.routes` puts the routes, where the layouts it wires go.');
+    }
+    if (!files.routes.known) {
+      return cancel('`files.routes` of Kit\'s options (or `files.src`, which it defaults under) is not a path the add-on can read without running the config, and the layouts it wires go there. It must be a string literal that nothing after it, a spread or a computed key, at its level or above, can override.');
+    }
+    const routes = files.routes.value;
+    report.routes = routes;
+    /** The module Kit reads at `path`, `undefined` when the add-on cannot tell which. */
+    const moduleAt = (path: Known<string>): string | undefined => (
+      path.known && moduleExtensions.known ? kitModule(cwd, path.value, moduleExtensions.value, language) : undefined
+    );
+    /** The option that keeps the add-on from telling which module `option` names. */
+    const unknownOf = (option: keyof typeof files, name: string): string => (files[option].known ? 'moduleExtensions' : `files.${name}`);
     if (!base.known && routing === 'prefix') {
       return cancel('`routing: prefix` needs `kit.paths.base` as a string literal: the locale helpers strip it from every path, and they run where `$app/paths` does not exist. Set the base as a literal, or pick another routing.');
     }
@@ -230,7 +278,7 @@ export default defineAddon({
       }
     }
     if (routing === 'translated') {
-      for (const route of takenRoutes(cwd, directory.kitRoutes, locales)) {
+      for (const route of takenRoutes(cwd, routes, locales)) {
         report.notes.push(`${color.route(route)} takes pathnames the catch-all of \`pathnames\` in ${color.path(i18nPath)} gives every other page: move its pages to the routes they translate, with no locale or \`[lang]\` segment.`);
       }
     }
@@ -246,10 +294,14 @@ export default defineAddon({
 
     if (routing === 'prefix') {
       sv.file(localePath, create(() => localeModule(locales, extensionOf(localePath), basePath)));
-      const paramsPath = kitModule(cwd, `${directory.src}/params`, language);
-      report.stripped = [paramsPath, localePath].filter((path) => path.endsWith('.ts'));
+      const paramsPath = moduleAt(files.params);
       const from = `#lib/locale.${extensionOf(localePath)}`;
-      sv.file(paramsPath, (content) => (content.trim() ? addMatcher({ from, skip: skipper(paramsPath) })(content) : paramsModule(from)));
+      report.stripped = [...(paramsPath ? [paramsPath] : []), localePath].filter((path) => path.endsWith('.ts'));
+      if (paramsPath) {
+        sv.file(paramsPath, (content) => (content.trim() ? addMatcher({ from, skip: skipper(paramsPath) })(content) : paramsModule(from)));
+      } else {
+        report.notes.push(unread(unknownOf('params', 'params'), `Add the \`locale\` matcher to the \`defineParams()\` of the module it names: \`locale: (param) => (isPrefixed(param) ? param : undefined)\`, with \`isPrefixed\` from \`${from}\`.`));
+      }
     }
 
     // `#lib`, which every generated import goes through.
@@ -261,43 +313,54 @@ export default defineAddon({
     }));
 
     // The wiring: `handle`, both layout loads and `use()`.
-    const hooksPath = kitModule(cwd, `${directory.src}/hooks.server`, language);
-    const skipHooks = skipper(hooksPath);
-    sv.file(hooksPath, hooksServer({
-      language: extensionOf(hooksPath),
-      routing,
-      basePath,
-      skip: routing === 'translated'
-        ? (reason) => skipHooks(`${reason} Run the redirect of *One page, one pathname per locale* before it, or the pathname the catch-all gave a translated page answers 404: ${color.website(TRANSLATED_DOCS)}`)
-        : skipHooks,
-      stub: (name) => { report.stub = name; },
-    }));
+    const hooksPath = moduleAt(files.hooksServer);
+    const redirect = (reason: string): string => `${reason} Run the redirect of *One page, one pathname per locale* before it, or the pathname the catch-all gave a translated page answers 404: ${color.website(TRANSLATED_DOCS)}`;
+    if (hooksPath) {
+      report.hooks = hooksPath;
+      const skipHooks = skipper(hooksPath);
+      sv.file(hooksPath, hooksServer({
+        language: extensionOf(hooksPath),
+        routing,
+        basePath,
+        skip: routing === 'translated' ? (reason) => skipHooks(redirect(reason)) : skipHooks,
+        stub: (name) => { report.stub = name; },
+      }));
+    } else {
+      const todo = 'Add the i18n `handle` from `#lib/i18n.js` to the module it names, after your own with `sequence()` from `@sveltejs/kit/hooks`.';
+      report.notes.push(unread(unknownOf('hooksServer', 'hooks.server'), routing === 'translated' ? redirect(todo) : todo));
+    }
     if (routing === 'translated') {
-      const universalPath = kitModule(cwd, `${directory.src}/hooks`, language);
-      sv.file(universalPath, hooksUniversal({ skip: skipper(universalPath) }));
+      const universalPath = moduleAt(files.hooksUniversal);
+      if (universalPath) sv.file(universalPath, hooksUniversal({ skip: skipper(universalPath) }));
+      else report.notes.push(unread(unknownOf('hooksUniversal', 'hooks.universal'), 'Add `export { reroute } from \'#lib/i18n.js\';` to the module it names, or no translated pathname reaches a route.'));
     }
 
     for (const server of [true, false]) {
-      const path = existing(cwd, `${directory.kitRoutes}/${server ? '+layout.server' : '+layout'}`, language);
+      const path = existing(cwd, `${routes}/${server ? '+layout.server' : '+layout'}`, language);
       sv.file(path, layoutLoad({ language: extensionOf(path), server, skip: skipper(path) }));
     }
 
-    const layoutPath = `${directory.kitRoutes}/+layout.svelte`;
+    const layoutPath = `${routes}/+layout.svelte`;
     sv.file(layoutPath, (content) => (
       content.trim()
         ? rootLayout({ language: scriptLanguage(content, language), skip: skipper(layoutPath) })(content)
         : newLayout(language)
     ));
 
-    sv.file(`${directory.src}/app.html`, transforms.html(({ ast, html }) => {
-      const root = ast.nodes.find((node) => node.type === 'RegularElement' && node.name === 'html');
-      if (root?.type !== 'RegularElement') {
-        skipper(`${directory.src}/app.html`)('it has no `<html>` element. Put `lang="%lang%" dir="%dir%"` on it.');
-        return false;
-      }
-      html.addAttribute(root, 'lang', '%lang%');
-      html.addAttribute(root, 'dir', '%dir%');
-    }, { onError: () => skipper(`${directory.src}/app.html`)(UNPARSED) }));
+    if (files.appTemplate.known) {
+      const templatePath = files.appTemplate.value;
+      sv.file(templatePath, transforms.html(({ ast, html }) => {
+        const root = ast.nodes.find((node) => node.type === 'RegularElement' && node.name === 'html');
+        if (root?.type !== 'RegularElement') {
+          skipper(templatePath)('it has no `<html>` element. Put `lang="%lang%" dir="%dir%"` on it.');
+          return false;
+        }
+        html.addAttribute(root, 'lang', '%lang%');
+        html.addAttribute(root, 'dir', '%dir%');
+      }, { onError: () => skipper(templatePath)(UNPARSED) }));
+    } else {
+      report.notes.push(unread('files.appTemplate', 'Put `lang="%lang%" dir="%dir%"` on the `<html>` of the template it names.'));
+    }
 
     if (routing === 'custom') {
       const path = `${directory.src}/app.d.ts`;
@@ -323,7 +386,7 @@ export default defineAddon({
     }
 
     if (demo) {
-      const page = defineDemoPage('sveltekit-i18n', language, directory.kitRoutes);
+      const page = defineDemoPage('sveltekit-i18n', language, routes);
       const [linksPath, links] = page.links;
       // The prefixed locales reach the page through the optional segment.
       const route = routing === 'prefix' ? '/[[lang=locale]]/demo/sveltekit-i18n' : '/demo/sveltekit-i18n';
@@ -334,14 +397,14 @@ export default defineAddon({
         }
         : links));
       sv.file(page.layout[0], guarded(page.layout[0], page.layout[1]));
-      const pagePath = `${directory.kitRoutes}${route}/+page.svelte`;
+      const pagePath = `${routes}${route}/+page.svelte`;
       // The prefixed page reads its home link off its own load, so it is written only beside it.
       const load = routing === 'prefix'
-        ? ['+page.js', '+page.ts', '+page.server.js', '+page.server.ts'].find((name) => fileExists(cwd, `${directory.kitRoutes}${route}/${name}`))
+        ? ['+page.js', '+page.ts', '+page.server.js', '+page.server.ts'].find((name) => fileExists(cwd, `${routes}${route}/${name}`))
         : undefined;
       if (load && !fileExists(cwd, pagePath)) skipper(pagePath)(`the route has a \`${load}\` of its own, which the demo page does not read its home link from.`);
       else sv.file(pagePath, create(() => demoPage(settings, language)));
-      if (routing === 'prefix' && !load) sv.file(`${directory.kitRoutes}${route}/+page.${language}`, create(() => demoLoad(language)));
+      if (routing === 'prefix' && !load) sv.file(`${routes}${route}/+page.${language}`, create(() => demoLoad(language)));
     }
 
     // Last: a project that depends on the core is one a later run refuses.
@@ -365,7 +428,7 @@ export default defineAddon({
 
     if (routing === 'prefix') {
       steps.push(
-        `Move your routes under ${color.route(`${directory.kitRoutes}/[[lang=locale]]/`)}, so each page answers in every locale, and link to a page in a locale with \`localizeHref(pathOf(path, locale), locale)\`: \`pathOf\` from ${color.path('#lib/locale')}, \`localizeHref\` from ${color.path('#lib/i18n')}. It carries the base path, so the link takes no \`resolve()\`, which reads a path with a leading slash as a route ID, \`[slug]\` and \`(group)\` included. eslint-plugin-svelte's \`no-navigation-without-resolve\` asks for one, so disable it on the link's line${settings.demo ? ', as the demo does' : ''}.`,
+        `Move your routes under ${color.route(`${report.routes}/[[lang=locale]]/`)}, so each page answers in every locale, and link to a page in a locale with \`localizeHref(pathOf(path, locale), locale)\`: \`pathOf\` from ${color.path('#lib/locale')}, \`localizeHref\` from ${color.path('#lib/i18n')}. It carries the base path, so the link takes no \`resolve()\`, which reads a path with a leading slash as a route ID, \`[slug]\` and \`(group)\` included. eslint-plugin-svelte's \`no-navigation-without-resolve\` asks for one, so disable it on the link's line${settings.demo ? ', as the demo does' : ''}.`,
         `A prerendered site lists every locale's pages in \`prerender.entries\`, built from \`LOCALES\`: ${color.website(EXAMPLE)}`,
       );
       if (report.locale) {
@@ -386,9 +449,10 @@ export default defineAddon({
       steps.push(`An app with translated pathnames: ${color.website(TRANSLATED_EXAMPLE)}`);
     }
     if (routing === 'custom') {
+      const hooks = report.hooks ? color.path(report.hooks) : 'the module `files.hooks.server` names';
       steps.push(report.stub
-        ? `Fill \`event.locals.lang\` in the \`${report.stub}\` stub in ${color.path(`${directory.src}/hooks.server`)}, and keep the demo switcher's choice where it reads it.`
-        : `Add a \`handle\` that fills \`event.locals.lang\` to ${color.path(`${directory.src}/hooks.server`)}, run before the i18n one, and keep the demo switcher's choice where it reads it.`);
+        ? `Fill \`event.locals.lang\` in the \`${report.stub}\` stub in ${hooks}, and keep the demo switcher's choice where it reads it.`
+        : `Add a \`handle\` that fills \`event.locals.lang\` to ${hooks}, run before the i18n one, and keep the demo switcher's choice where it reads it.`);
     }
 
     return [...steps, ...report.notes];

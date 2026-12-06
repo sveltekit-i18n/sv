@@ -23,6 +23,9 @@ const depend = (name: string, version: string) => (cwd: string): void => edit(cw
   return JSON.stringify({ ...data, dependencies: { ...data.dependencies, [name]: version } }, null, '\t');
 });
 
+/** Adds `options` to those of `sveltekit()` in the project's Vite config. */
+const kitOptions = (options: string) => (cwd: string): void => edit(cwd, 'vite.config.ts', (content) => content.replace('adapter: adapter()', `adapter: adapter(),\n\t\t\t${options}`));
+
 const run = async (cwd: string, options: Record<string, unknown>) => {
   const { status } = await add({ cwd, addons: { [addon.id]: addon }, options: { [addon.id]: options } });
   return status[addon.id];
@@ -140,6 +143,20 @@ describe('cancels before any write', () => {
     expect(await run(starred, { ...DEFAULTS, routing: 'prefix', demo: false })).not.toBeInstanceOf(Array);
     expect(read(starred, 'src/lib/locale.ts')).toBe("export * from './helpers';\n");
   });
+  test('a routes directory the add-on cannot read', async () => {
+    const cwd = project('routes-unknown', kitOptions('files: { routes: process.env.ROUTES }'));
+    const [reason] = await cancels(cwd);
+    expect(reason).toContain('`files.routes`');
+    expect(reason).not.toContain('object literal in the one');
+  });
+
+  test('Kit options the add-on cannot read', async () => {
+    const config = "import adapter from '@sveltejs/adapter-auto';\nimport { sveltekit } from '@sveltejs/kit/vite';\nimport { defineConfig } from 'vite';\n\nconst options = { adapter: adapter() };\n\nexport default defineConfig({ plugins: [sveltekit(options)] });\n";
+    const cwd = project('options-unknown', (dir) => edit(dir, 'vite.config.ts', () => config));
+    const [reason] = await cancels(cwd);
+    expect(reason).toContain('one object literal passed to a single `sveltekit()` call');
+    expect(read(cwd, 'vite.config.ts')).toBe(config);
+  });
 });
 
 describe('leaves a file alone, and says so', () => {
@@ -228,6 +245,110 @@ describe('leaves a file alone, and says so', () => {
     expect(nextSteps(prefix).join('\n')).not.toContain('strips types');
     // Helpers of the project's own are told what the generated ones do.
     expect(nextSteps(prefix).join('\n')).toContain('src/lib/locale.js is your own: its `localeOf` must read the first segment decoded, as the `locale` matcher receives it, and its `routeOf` must drop that segment however it is spelled (`/c%73` too) and keep one leading slash');
+  });
+
+  test('writes the hooks, params and template where Kit\'s `files` puts them', async () => {
+    const translated = { ...DEFAULTS, locales: 'en,cs', routing: 'translated' };
+    const moved = project('files-moved', (dir) => {
+      kitOptions("files: { hooks: { server: 'src/server-hooks', universal: './src/universal.js' }, appTemplate: 'src/shell.html' }")(dir);
+      fs.copyFileSync(path.join(dir, 'src/app.html'), path.join(dir, 'src/shell.html'));
+    });
+    const template = read(moved, 'src/app.html');
+    expect(await run(moved, translated)).toBe('success');
+    expect(read(moved, 'src/server-hooks.ts')).toContain('sequence(localize, i18nHandle)');
+    // A path with an extension is the file itself, whatever the project's language.
+    expect(read(moved, 'src/universal.js')).toContain("export { reroute } from '#lib/i18n.js';");
+    expect(read(moved, 'src/shell.html')).toMatch(/<html[^>]* lang="%lang%" dir="%dir%"/);
+    expect(read(moved, 'src/app.html')).toBe(template);
+    for (const file of ['src/hooks.server.ts', 'src/hooks.ts', 'src/universal.js.ts']) expect(fs.existsSync(path.join(moved, file)), file).toBe(false);
+
+    const prefix = { ...DEFAULTS, locales: 'en,cs', routing: 'prefix' };
+    const params = project('files-params', kitOptions("files: { params: 'src/matchers' }"));
+    expect(await run(params, prefix)).toBe('success');
+    expect(read(params, 'src/matchers.ts')).toContain('locale: (param) =>');
+    expect(fs.existsSync(path.join(params, 'src/params.ts'))).toBe(false);
+    expect(nextSteps(prefix).join('\n')).toContain('imports src/matchers.ts and src/lib/locale.ts with the runtime itself');
+
+    // `files.src` moves every default, and a directory's index under it is read as Kit reads it.
+    const source = project('files-src', (dir) => {
+      kitOptions("files: { src: 'source', routes: 'src/routes', appTemplate: 'src/app.html' }")(dir);
+      write(dir, 'source/hooks.server/index.ts', 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    });
+    expect(await run(source, translated)).toBe('success');
+    expect(read(source, 'source/hooks.server/index.ts')).toContain('sequence(handle, localize, i18nHandle)');
+    expect(read(source, 'source/hooks.ts')).toContain('export { reroute }');
+    for (const file of ['src/hooks.ts', 'src/hooks.server.ts', 'source/hooks.server.ts']) expect(fs.existsSync(path.join(source, file)), file).toBe(false);
+
+    // A module extension of the app's own.
+    const mts = project('files-extensions', (dir) => {
+      kitOptions("moduleExtensions: ['.js', '.ts', '.mts']")(dir);
+      write(dir, 'src/hooks.server.mts', 'export const handle = async ({ event, resolve }) => resolve(event);\n');
+    });
+    expect(await run(mts, DEFAULTS)).toBe('success');
+    expect(read(mts, 'src/hooks.server.mts')).toContain('sequence(handle, i18nHandle)');
+    expect(fs.existsSync(path.join(mts, 'src/hooks.server.ts'))).toBe(false);
+  });
+
+  test('wires the routes where `files.routes`, or `files.src` it defaults under, puts them', async () => {
+    const translated = { ...DEFAULTS, locales: 'en,cs', routing: 'translated' };
+    const routes = project('files-routes', (dir) => {
+      kitOptions("files: { routes: 'app/routes' }")(dir);
+      fs.mkdirSync(path.join(dir, 'app'));
+      fs.renameSync(path.join(dir, 'src/routes'), path.join(dir, 'app/routes'));
+      write(dir, 'app/routes/[[lang]]/+page.svelte', '<p>taken</p>\n');
+    });
+    expect(await run(routes, translated)).toBe('success');
+    for (const file of ['+layout.server.ts', '+layout.ts', 'demo/sveltekit-i18n/+page.svelte']) expect(fs.existsSync(path.join(routes, 'app/routes', file)), file).toBe(true);
+    expect(read(routes, 'app/routes/+layout.svelte')).toContain('use(() => data)');
+    expect(read(routes, 'app/routes/demo/DemoLinks.svelte')).toContain('sveltekit-i18n');
+    expect(fs.existsSync(path.join(routes, 'src/routes'))).toBe(false);
+    expect(nextSteps(translated).join('\n')).toContain('app/routes/[[lang]]');
+
+    const prefix = { ...DEFAULTS, locales: 'en,cs', routing: 'prefix' };
+    const source = project('files-src-routes', (dir) => {
+      kitOptions("files: { src: 'source' }")(dir);
+      fs.mkdirSync(path.join(dir, 'source'));
+      fs.renameSync(path.join(dir, 'src/routes'), path.join(dir, 'source/routes'));
+      fs.renameSync(path.join(dir, 'src/app.html'), path.join(dir, 'source/app.html'));
+    });
+    expect(await run(source, prefix)).toBe('success');
+    for (const file of ['+layout.server.ts', '+layout.ts', '[[lang=locale]]/demo/sveltekit-i18n/+page.svelte', '[[lang=locale]]/demo/sveltekit-i18n/+page.ts']) {
+      expect(fs.existsSync(path.join(source, 'source/routes', file)), file).toBe(true);
+    }
+    expect(read(source, 'source/routes/+layout.svelte')).toContain('use(() => data)');
+    expect(read(source, 'source/params.ts')).toContain('locale: (param) =>');
+    expect(read(source, 'source/app.html')).toMatch(/<html[^>]* lang="%lang%"/);
+    expect(fs.existsSync(path.join(source, 'src/routes'))).toBe(false);
+    expect(nextSteps(prefix).join('\n')).toContain('source/routes/[[lang=locale]]/');
+  });
+
+  test('a `files` path the add-on cannot read', async () => {
+    const translated = { ...DEFAULTS, locales: 'en,cs', routing: 'translated' };
+    const cwd = project('files-unknown', kitOptions('files: { hooks: { server: process.env.SERVER, universal: `${process.env.DIR}/hooks` }, appTemplate: process.env.TEMPLATE }'));
+    const template = read(cwd, 'src/app.html');
+    expect(await run(cwd, translated)).toBe('success');
+    for (const file of ['src/hooks.server.ts', 'src/hooks.ts']) expect(fs.existsSync(path.join(cwd, file)), file).toBe(false);
+    expect(read(cwd, 'src/app.html')).toBe(template);
+    // The rest is written.
+    expect(read(cwd, 'src/routes/+layout.ts')).toContain('i18nLoad');
+    const steps = nextSteps(translated).join('\n');
+    expect(steps).toContain('`files.hooks.server`');
+    expect(steps).toContain('`files.hooks.universal`');
+    expect(steps).toContain('`files.appTemplate`');
+    expect(steps).toContain('export { reroute } from \'#lib/i18n.js\'');
+
+    const prefix = { ...DEFAULTS, locales: 'en,cs', routing: 'prefix' };
+    const params = project('files-unknown-params', kitOptions('files: { params: process.env.PARAMS }'));
+    expect(await run(params, prefix)).toBe('success');
+    expect(fs.existsSync(path.join(params, 'src/params.ts'))).toBe(false);
+    expect(read(params, 'src/hooks.server.ts')).toContain('#lib/i18n.js');
+    expect(nextSteps(prefix).join('\n')).toContain('`files.params`');
+
+    const extensions = project('files-unknown-extensions', kitOptions('moduleExtensions: process.env.EXTENSIONS'));
+    expect(await run(extensions, DEFAULTS)).toBe('success');
+    expect(fs.existsSync(path.join(extensions, 'src/hooks.server.ts'))).toBe(false);
+    expect(read(extensions, 'src/app.html')).toContain('lang="%lang%"');
+    expect(nextSteps(DEFAULTS).join('\n')).toContain('cannot read `moduleExtensions` of Kit\'s options');
   });
 
   test('translated routing re-exports reroute from the module Kit reads, and leaves one of the app\'s own alone', async () => {

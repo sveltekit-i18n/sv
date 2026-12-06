@@ -28,6 +28,8 @@ type Case = {
   slug?: boolean;
   /** The demo page under `[[lang=locale]]/[...rest]` too, where a visitor's pathname reaches its switcher. */
   rest?: boolean;
+  /** Where `kit.files` moves the hooks and `params`, set before the add-on runs. */
+  files?: { server?: string; universal?: string; params?: string };
 };
 
 /** What each kind asks for; `defaults` states nothing, so every option takes its default. */
@@ -39,6 +41,8 @@ const CASES: Record<string, Case> = {
   'prefix-moved': { locales: ['en', 'cs'], routing: 'prefix', moved: true },
   translated: { locales: ['en', 'cs'], routing: 'translated' },
   'translated-base': { locales: ['en', 'cs'], routing: 'translated', base: '/app', format: 'icu', extensions: ['stores'] },
+  'translated-files': { locales: ['en', 'cs'], routing: 'translated', files: { server: 'src/server-hooks', universal: 'src/universal' } },
+  'prefix-files': { locales: ['en', 'cs'], routing: 'prefix', files: { params: 'src/matchers' } },
   custom: { locales: ['en', 'cs'], routing: 'custom' },
   stores: { locales: ['en', 'cs'], typegen: false, extensions: ['stores'] },
   extensions: { locales: ['en', 'cs'], extensions: ['typed-access', 'html', 'stores'] },
@@ -54,6 +58,13 @@ const options = (type: string, { locales, format = 'curly', routing = 'cookie', 
   type === 'defaults' ? {} : { locales: locales.join(','), format, routing, typegen, extensions, demo: true }
 );
 
+/** `files` of Kit's options as a case states it, leaving out what keeps Kit's default. */
+const kitFiles = ({ server, universal, params }: NonNullable<Case['files']>): string => {
+  const entries = (pairs: [string, string | undefined][]): string[] => pairs.flatMap(([key, value]) => (value ? [`${key}: '${value}'`] : []));
+  const hooks = entries([['server', server], ['universal', universal]]);
+  return [...(hooks.length ? [`hooks: { ${hooks.join(', ')} }`] : []), ...entries([['params', params]])].join(', ');
+};
+
 const { test, testCases } = setupTest({ [id]: addon }, {
   kinds: Object.entries(CASES).map(([type, settings]) => ({ type, options: { [id]: options(type, settings) } })),
   filter: ({ variant }) => variant.startsWith('kit'),
@@ -63,11 +74,15 @@ const { test, testCases } = setupTest({ [id]: addon }, {
     for (const name of ['tsconfig.json', 'jsconfig.json'].filter((name) => fs.existsSync(path.join(cwd, name)))) {
       write(cwd, name, read(cwd, name).replace('"strict": true', '"strict": true,\n\t\t"noUncheckedIndexedAccess": true'));
     }
-    const { base } = CASES[addonTestCase.kind.type];
-    if (!base) return;
+    const { base, files } = CASES[addonTestCase.kind.type];
+    const stated = [
+      ...(base ? [`paths: { base: '${base}' }`] : []),
+      ...(files ? [`files: { ${kitFiles(files)} }`] : []),
+    ];
+    if (!stated.length) return;
     const file = path.join(cwd, 'vite.config.ts');
     const config = path.join(cwd, fs.existsSync(file) ? 'vite.config.ts' : 'vite.config.js');
-    fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace('adapter: adapter()', `adapter: adapter(),\n\t\t\tpaths: { base: '${base}' }`));
+    fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace('adapter: adapter()', ['adapter: adapter()', ...stated].join(',\n\t\t\t')));
   },
 });
 
@@ -148,8 +163,17 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   const cwd = ctx.cwd(testCase);
   const type = testCase.kind.type;
   const settings = CASES[type];
-  const { locales, format = 'curly', routing = 'cookie', typegen = true, extensions = [], base = '', moved = false, slug = false, rest = false } = settings;
+  const { locales, format = 'curly', routing = 'cookie', typegen = true, extensions = [], base = '', moved = false, slug = false, rest = false, files = {} } = settings;
   const ts = testCase.variant === 'kit-ts';
+  const ext = ts ? 'ts' : 'js';
+  // The modules Kit reads, and only those.
+  const server = files.server ?? 'src/hooks.server';
+  const universal = files.universal ?? 'src/hooks';
+  expect(read(cwd, `${server}.${ext}`)).toContain('#lib/i18n.js');
+  if (routing === 'prefix') expect(read(cwd, `${files.params ?? 'src/params'}.${ext}`)).toContain('locale: (param) =>');
+  for (const [stated, kitDefault] of [[files.server, 'src/hooks.server'], [files.universal, 'src/hooks'], [files.params, 'src/params']]) {
+    if (stated) expect(fs.existsSync(path.join(cwd, `${kitDefault}.${ext}`)), kitDefault).toBe(false);
+  }
 
   // The files and the dependencies.
   for (const locale of locales) expect(fs.existsSync(path.join(cwd, `src/lib/translations/${locale}/common.json`))).toBe(true);
@@ -175,7 +199,7 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   // The demo's own Czech pathname, as a user translates it: the redirect sends the catch-all's there.
   const translated = routing === 'translated' ? `/${locales[1]}/ukazka/sveltekit-i18n` : undefined;
   if (translated) {
-    expect(read(cwd, `src/hooks.${ts ? 'ts' : 'js'}`)).toContain("export { reroute } from '#lib/i18n.js';");
+    expect(read(cwd, `${universal}.${ext}`)).toContain("export { reroute } from '#lib/i18n.js';");
     const i18n = `src/lib/i18n.${ts ? 'ts' : 'js'}`;
     write(cwd, i18n, read(cwd, i18n).replace(`${locales[1]}: '/${locales[1]}/demo/sveltekit-i18n'`, `${locales[1]}: '${translated}'`));
     expect(read(cwd, i18n)).toContain(translated);
