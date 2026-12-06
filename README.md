@@ -54,11 +54,15 @@ name that Kit reads instead, such as `src/hooks.server/index.ts`.
 - `src/routes/+layout.svelte`: `use(() => data)`.
 - `src/app.html`: `lang="%lang%"` and `dir="%dir%"` on `<html>`.
 - With `routing: prefix`: `src/lib/locale.ts` (the locale helpers) and the
-  `locale` matcher in `src/params.ts`. The demo page goes under the optional
+  `locale` matcher in `src/params.ts`; `src/lib/i18n.ts` exports
+  `localizeHref` beside the rest. The demo page goes under the optional
   `[[lang=locale]]` segment, with a load that links home in the locale shown
-  once your home page is served under that segment, and the root before.
-  Your own routes stay where they are; move them under that segment to serve
-  them in every locale.
+  once your home page is served under that segment, and the root before. Its
+  switcher links the page shown in each locale with `localizeHref`, which
+  carries the base path: the link takes no `resolve()`, which reads a path
+  with a leading slash as a route ID, so it disables eslint-plugin-svelte's
+  `no-navigation-without-resolve`. Your own routes stay where they are; move
+  them under that segment to serve them in every locale.
 - With `routing: translated`: the `pathnames` of `src/lib/i18n.ts`, a
   catch-all that serves every page at its own pathname in the first locale
   and under `/<locale>` in the others, which you then translate page by page;
@@ -77,7 +81,9 @@ name that Kit reads instead, such as `src/hooks.server/index.ts`.
 
 It stops before writing anything when `src/lib/i18n.ts` exists and does not
 call `defineI18n`; with `routing: prefix`, when `src/lib/locale.ts` exists
-and does not parse or lacks an export the generated files import; with
+and does not parse or lacks an export the generated files import, or, with
+`demo`, when `src/lib/i18n.ts` exists and does not parse or lacks
+`localizeHref`; with
 `routing: translated`, when `src/lib/i18n.ts` exists and does not parse or
 lacks `reroute`, `delocalize` or `localizePath` (`localizeHref` too, with
 `demo`, and `config`, under a base path); and with either, when it cannot
