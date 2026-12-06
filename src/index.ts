@@ -54,6 +54,8 @@ const report = {
   hooks: '',
   /** The routes directory. */
   routes: '',
+  /** The directory `#lib` maps to. */
+  lib: '',
 };
 
 const extensionOf = (path: string): Language => (path.endsWith('.ts') ? 'ts' : 'js');
@@ -177,7 +179,7 @@ export default defineAddon({
     if (kit && isVersionUnsupportedBelow(kit, '3')) unsupported('Requires SvelteKit 3 or newer');
   },
 
-  run: ({ cwd, sv, options: input, cancel, isKit, language, directory, file, dependencyVersion }) => {
+  run: ({ cwd, sv, options: input, cancel, isKit, language, file, dependencyVersion }) => {
     report.notes = [];
     report.i18n = '';
     report.stub = '';
@@ -185,6 +187,7 @@ export default defineAddon({
     report.locale = '';
     report.hooks = '';
     report.routes = '';
+    report.lib = '';
 
     // Every check that can cancel runs before the first write: `cancel()`
     // undoes nothing `sv.file()` wrote.
@@ -203,7 +206,7 @@ export default defineAddon({
       return cancel(`The project depends on \`${name}\` already. The add-on sets sveltekit-i18n up for the first time; it does not migrate between formats or versions.${old}`);
     }
 
-    const { options, base, files, moduleExtensions } = readKitConfig(cwd);
+    const { options, base, src, files, moduleExtensions, lib: libDirectory } = readKitConfig(cwd);
     if (!options) {
       return cancel('Kit\'s options could not be read from the Vite config: they must be one object literal passed to a single `sveltekit()` call. Without them the add-on cannot tell where `files.routes` puts the routes, where the layouts it wires go.');
     }
@@ -212,6 +215,11 @@ export default defineAddon({
     }
     const routes = files.routes.value;
     report.routes = routes;
+    if (!libDirectory.known) {
+      return cancel('The add-on cannot tell which directory `#lib` maps to, and every module it wires imports `#lib/i18n.js` from there: `#lib/*` in the `imports` of `package.json` is not a plain `./<dir>/*`, or it is absent and `files.src` of Kit\'s options, under which the add-on maps it, is not a string literal. State `"#lib/*": "./<dir>/*"`.');
+    }
+    const lib = libDirectory.value;
+    report.lib = lib;
     /** The module Kit reads at `path`, `undefined` when the add-on cannot tell which. */
     const moduleAt = (path: Known<string>): string | undefined => (
       path.known && moduleExtensions.known ? kitModule(cwd, path.value, moduleExtensions.value, language) : undefined
@@ -226,7 +234,7 @@ export default defineAddon({
     }
     const basePath = base.known && base.value ? base.value : undefined;
 
-    const i18nPath = existing(cwd, `${directory.lib}/i18n`, language);
+    const i18nPath = existing(cwd, `${lib}/i18n`, language);
     const i18nContent = loadFile(cwd, i18nPath);
     if (i18nContent.trim() && !i18nContent.includes('defineI18n')) {
       return cancel(`\`${i18nPath}\` exists already and does not call \`defineI18n\`. Move it out of the way, or wire it as ${DOCS} shows.`);
@@ -251,7 +259,7 @@ export default defineAddon({
       }
     }
 
-    const localePath = existing(cwd, `${directory.lib}/locale`, language);
+    const localePath = existing(cwd, `${lib}/locale`, language);
     if (routing === 'prefix') {
       const content = loadFile(cwd, localePath);
       if (content.trim()) {
@@ -288,7 +296,7 @@ export default defineAddon({
 
     // The translations, the i18n module and the locale helpers.
     for (const locale of locales) {
-      sv.file(`${directory.lib}/translations/${locale}/common.json`, create(() => json(messages(settings, locale))));
+      sv.file(`${lib}/translations/${locale}/common.json`, create(() => json(messages(settings, locale))));
     }
     sv.file(i18nPath, create(() => i18nModule(settings, extensionOf(i18nPath), basePath)));
 
@@ -307,7 +315,7 @@ export default defineAddon({
     // `#lib`, which every generated import goes through.
     sv.file(file.package, transforms.json<{ imports?: Record<string, string> }>(({ data }) => {
       const imports = data.imports ?? {};
-      const missing = Object.entries(libSubpathImports(directory.lib)).filter(([key]) => !(key in imports));
+      const missing = Object.entries(libSubpathImports(lib)).filter(([key]) => !(key in imports));
       if (!missing.length) return false;
       data.imports = { ...imports, ...Object.fromEntries(missing) };
     }));
@@ -362,8 +370,11 @@ export default defineAddon({
       report.notes.push(unread('files.appTemplate', 'Put `lang="%lang%" dir="%dir%"` on the `<html>` of the template it names.'));
     }
 
-    if (routing === 'custom') {
-      const path = `${directory.src}/app.d.ts`;
+    if (routing === 'custom' && !src.known) {
+      report.notes.push('The add-on cannot read `files.src` of Kit\'s options without running the config, so it cannot tell where `app.d.ts` is and wrote nothing there. Add `lang?: string` to `App.Locals` in it.');
+    }
+    if (routing === 'custom' && src.known) {
+      const path = posix.join(src.value, 'app.d.ts');
       sv.file(path, transforms.script(({ ast, comments, js }) => {
         const locals = js.kit.addGlobalAppInterface(ast, { name: 'Locals' });
         if (locals.body.body.some((property) => js.common.hasTypeProperty(property, { name: 'lang' }))) return false;
@@ -372,17 +383,24 @@ export default defineAddon({
       }, { onError: () => skipper(path)(UNPARSED) }));
     }
 
-    if (typegen) {
+    if (typegen && !src.known) {
+      report.notes.push(`The add-on cannot read \`files.src\` of Kit's options without running the config, so typegen's plugin is not in the Vite config: its artifact has to land under \`files.src\`, where the project's \`tsconfig.json\` includes it. Add \`typegen({ config: '${i18nPath}', extractParams: ${extractParams(settings)}, outFile: '<files.src>/i18n-schema.d.ts' })\` from \`@sveltekit-i18n/typegen\` after \`sveltekit()\`, and that path to \`.gitignore\`.`);
+    }
+    if (typegen && src.known) {
+      // typegen writes under `src` unless told otherwise, so the default layout keeps the call it always had.
+      const schemaPath = posix.join(src.value, 'i18n-schema.d.ts');
+      const outFile = src.value === 'src' ? '' : `, outFile: '${schemaPath}'`;
+      const call = `typegen({ config: '${i18nPath}', extractParams: ${extractParams(settings)}${outFile} })`;
       if (fileExists(cwd, file.viteConfig)) {
         sv.file(file.viteConfig, transforms.script(({ ast, content, js }) => {
           if (content.includes('typegen(')) return false;
           const plugin = importNamed(ast, js, 'typegen', '@sveltekit-i18n/typegen');
-          js.vite.addPlugin(ast, { code: `${plugin}({ config: '${i18nPath}', extractParams: ${extractParams(settings)} })` });
+          js.vite.addPlugin(ast, { code: call.replace('typegen(', `${plugin}(`) });
         }, { onError: () => skipper(file.viteConfig)(UNPARSED) }));
       } else {
-        report.notes.push(`The Vite config is not ${color.path(file.viteConfig)}, so typegen's plugin is not in it. Add \`typegen({ config: '${i18nPath}', extractParams: ${extractParams(settings)} })\` from \`@sveltekit-i18n/typegen\` after \`sveltekit()\`.`);
+        report.notes.push(`The Vite config is not ${color.path(file.viteConfig)}, so typegen's plugin is not in it. Add \`${call}\` from \`@sveltekit-i18n/typegen\` after \`sveltekit()\`.`);
       }
-      sv.file(file.gitignore, transforms.text(({ content, text }) => text.upsert(content, 'src/i18n-schema.d.ts', { comment: 'sveltekit-i18n: generated by @sveltekit-i18n/typegen' })));
+      sv.file(file.gitignore, transforms.text(({ content, text }) => text.upsert(content, schemaPath, { comment: 'sveltekit-i18n: generated by @sveltekit-i18n/typegen' })));
     }
 
     if (demo) {
@@ -413,13 +431,13 @@ export default defineAddon({
     if (typegen) sv.devDependency('@sveltekit-i18n/typegen', range('@sveltekit-i18n/typegen'));
   },
 
-  nextSteps: ({ options: input, directory }) => {
+  nextSteps: ({ options: input }) => {
     const settings = readOptions(input);
     if (typeof settings === 'string') return [];
     const { format, routing } = settings;
 
     const steps = [
-      `Add your messages under ${color.path(`${directory.lib}/translations/<locale>/`)}, and a loader for each new namespace in ${color.path(report.i18n)}.`,
+      `Add your messages under ${color.path(`${report.lib}/translations/<locale>/`)}, and a loader for each new namespace in ${color.path(report.i18n)}.`,
       `Docs: ${color.website(DOCS)}`,
       format.id === 'curly'
         ? `Never install ${color.addon('@sveltekit-i18n/base')} or a parser beside ${color.addon('sveltekit-i18n')}: the app would carry two copies of the core.`

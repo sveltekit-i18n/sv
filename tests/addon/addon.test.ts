@@ -30,6 +30,8 @@ type Case = {
   rest?: boolean;
   /** Where `kit.files` moves the hooks and `params`, set before the add-on runs. */
   files?: { server?: string; universal?: string; params?: string };
+  /** `files.src`, which the sources and the project's `#lib` move to before the add-on runs. */
+  src?: string;
 };
 
 /** What each kind asks for; `defaults` states nothing, so every option takes its default. */
@@ -43,6 +45,7 @@ const CASES: Record<string, Case> = {
   'translated-base': { locales: ['en', 'cs'], routing: 'translated', base: '/app', format: 'icu', extensions: ['stores'] },
   'translated-files': { locales: ['en', 'cs'], routing: 'translated', files: { server: 'src/server-hooks', universal: 'src/universal' } },
   'prefix-files': { locales: ['en', 'cs'], routing: 'prefix', files: { params: 'src/matchers' } },
+  'translated-src': { locales: ['en', 'cs'], routing: 'translated', typegen: true, src: 'app' },
   custom: { locales: ['en', 'cs'], routing: 'custom' },
   stores: { locales: ['en', 'cs'], typegen: false, extensions: ['stores'] },
   extensions: { locales: ['en', 'cs'], extensions: ['typed-access', 'html', 'stores'] },
@@ -74,10 +77,18 @@ const { test, testCases } = setupTest({ [id]: addon }, {
     for (const name of ['tsconfig.json', 'jsconfig.json'].filter((name) => fs.existsSync(path.join(cwd, name)))) {
       write(cwd, name, read(cwd, name).replace('"strict": true', '"strict": true,\n\t\t"noUncheckedIndexedAccess": true'));
     }
-    const { base, files } = CASES[addonTestCase.kind.type];
+    const { base, files, src } = CASES[addonTestCase.kind.type];
+    if (src) {
+      fs.renameSync(path.join(cwd, 'src'), path.join(cwd, src));
+      for (const name of ['tsconfig.json', 'jsconfig.json'].filter((name) => fs.existsSync(path.join(cwd, name)))) {
+        write(cwd, name, read(cwd, name).replace('"include": ["src"', `"include": ["${src}"`));
+      }
+      const pkg = JSON.parse(read(cwd, 'package.json')) as { imports?: Record<string, string> };
+      write(cwd, 'package.json', JSON.stringify({ ...pkg, imports: { '#lib': `./${src}/lib/index.js`, '#lib/*': `./${src}/lib/*` } }, null, '\t'));
+    }
     const stated = [
       ...(base ? [`paths: { base: '${base}' }`] : []),
-      ...(files ? [`files: { ${kitFiles(files)} }`] : []),
+      ...(files || src ? [`files: { ${[...(src ? [`src: '${src}'`] : []), ...(files ? [kitFiles(files)] : [])].join(', ')} }`] : []),
     ];
     if (!stated.length) return;
     const file = path.join(cwd, 'vite.config.ts');
@@ -163,20 +174,20 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   const cwd = ctx.cwd(testCase);
   const type = testCase.kind.type;
   const settings = CASES[type];
-  const { locales, format = 'curly', routing = 'cookie', typegen = true, extensions = [], base = '', moved = false, slug = false, rest = false, files = {} } = settings;
+  const { locales, format = 'curly', routing = 'cookie', typegen = true, extensions = [], base = '', moved = false, slug = false, rest = false, files = {}, src = 'src' } = settings;
   const ts = testCase.variant === 'kit-ts';
   const ext = ts ? 'ts' : 'js';
   // The modules Kit reads, and only those.
-  const server = files.server ?? 'src/hooks.server';
-  const universal = files.universal ?? 'src/hooks';
+  const server = files.server ?? `${src}/hooks.server`;
+  const universal = files.universal ?? `${src}/hooks`;
   expect(read(cwd, `${server}.${ext}`)).toContain('#lib/i18n.js');
-  if (routing === 'prefix') expect(read(cwd, `${files.params ?? 'src/params'}.${ext}`)).toContain('locale: (param) =>');
-  for (const [stated, kitDefault] of [[files.server, 'src/hooks.server'], [files.universal, 'src/hooks'], [files.params, 'src/params']]) {
+  if (routing === 'prefix') expect(read(cwd, `${files.params ?? `${src}/params`}.${ext}`)).toContain('locale: (param) =>');
+  for (const [stated, kitDefault] of [[files.server, `${src}/hooks.server`], [files.universal, `${src}/hooks`], [files.params, `${src}/params`]]) {
     if (stated) expect(fs.existsSync(path.join(cwd, `${kitDefault}.${ext}`)), kitDefault).toBe(false);
   }
 
   // The files and the dependencies.
-  for (const locale of locales) expect(fs.existsSync(path.join(cwd, `src/lib/translations/${locale}/common.json`))).toBe(true);
+  for (const locale of locales) expect(fs.existsSync(path.join(cwd, `${src}/lib/translations/${locale}/common.json`))).toBe(true);
   // Each at the range the add-on's own suite runs against.
   const pkg = JSON.parse(read(cwd, 'package.json')) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   const ours = (dependencies: Record<string, string> = {}) => Object.fromEntries(Object.entries(dependencies).filter(([name]) => name === 'sveltekit-i18n' || name.startsWith('@sveltekit-i18n/')));
@@ -186,9 +197,9 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   ];
   expect(ours(pkg.dependencies)).toEqual(Object.fromEntries(installed.map((name) => [name, own.devDependencies[name]])));
   expect(ours(pkg.devDependencies)).toEqual(typegen ? { '@sveltekit-i18n/typegen': own.devDependencies['@sveltekit-i18n/typegen'] } : {});
-  if (base) expect(read(cwd, `src/lib/i18n.${ts ? 'ts' : 'js'}`)).toContain(`basePath: '${base}',`);
-  expect(read(cwd, 'src/app.html')).toMatch(/<html[^>]* lang="%lang%" dir="%dir%"/);
-  if (typegen) expect(read(cwd, '.gitignore')).toContain('src/i18n-schema.d.ts');
+  if (base) expect(read(cwd, `${src}/lib/i18n.${ts ? 'ts' : 'js'}`)).toContain(`basePath: '${base}',`);
+  expect(read(cwd, `${src}/app.html`)).toMatch(/<html[^>]* lang="%lang%" dir="%dir%"/);
+  if (typegen) expect(read(cwd, '.gitignore')).toContain(`${src}/i18n-schema.d.ts`);
 
   // The defaults report through `console`; the extensions, `html` or `markdown` among them, through a replaced logger.
   const probed = type === 'defaults' || type === 'extensions' || type === 'markdown';
@@ -200,24 +211,24 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   const translated = routing === 'translated' ? `/${locales[1]}/ukazka/sveltekit-i18n` : undefined;
   if (translated) {
     expect(read(cwd, `${universal}.${ext}`)).toContain("export { reroute } from '#lib/i18n.js';");
-    const i18n = `src/lib/i18n.${ts ? 'ts' : 'js'}`;
+    const i18n = `${src}/lib/i18n.${ts ? 'ts' : 'js'}`;
     write(cwd, i18n, read(cwd, i18n).replace(`${locales[1]}: '/${locales[1]}/demo/sveltekit-i18n'`, `${locales[1]}: '${translated}'`));
     expect(read(cwd, i18n)).toContain(translated);
     // The demo page where a visitor's pathname reaches it, as a switcher in an app's layout does.
-    const demo = 'src/routes/demo/sveltekit-i18n/+page.svelte';
-    write(cwd, 'src/routes/[segment]/+page.svelte', read(cwd, demo));
+    const demo = `${src}/routes/demo/sveltekit-i18n/+page.svelte`;
+    write(cwd, `${src}/routes/[segment]/+page.svelte`, read(cwd, demo));
   }
 
-  if (slug) write(cwd, 'src/routes/[slug]/+page.svelte', '<h1>Slug</h1>\n');
+  if (slug) write(cwd, `${src}/routes/[slug]/+page.svelte`, '<h1>Slug</h1>\n');
   if (rest) {
     // The demo page where a visitor's pathname reaches it, as a switcher in an app's layout does.
     for (const file of ['+page.svelte', `+page.${ts ? 'ts' : 'js'}`]) {
-      write(cwd, `src/routes/[[lang=locale]]/[...rest]/${file}`, read(cwd, `src/routes/[[lang=locale]]/demo/sveltekit-i18n/${file}`));
+      write(cwd, `${src}/routes/[[lang=locale]]/[...rest]/${file}`, read(cwd, `${src}/routes/[[lang=locale]]/demo/sveltekit-i18n/${file}`));
     }
   }
   if (moved) {
-    write(cwd, 'src/routes/[[lang=locale]]/+page.svelte', read(cwd, 'src/routes/+page.svelte'));
-    fs.rmSync(path.join(cwd, 'src/routes/+page.svelte'));
+    write(cwd, `${src}/routes/[[lang=locale]]/+page.svelte`, read(cwd, `${src}/routes/+page.svelte`));
+    fs.rmSync(path.join(cwd, `${src}/routes/+page.svelte`));
   }
 
   const warnings: string[] = [];
@@ -226,7 +237,8 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   });
 
   await script(cwd, 'build');
-  if (typegen) expect(read(cwd, 'src/i18n-schema.d.ts')).toContain("'common.greeting'");
+  if (typegen) expect(read(cwd, `${src}/i18n-schema.d.ts`)).toContain("'common.greeting'");
+  if (src !== 'src') expect(fs.existsSync(path.join(cwd, 'src')), 'src').toBe(false);
   await script(cwd, 'check');
 
   const url = await serve(cwd, page, { expect, onTestFinished: ctx.onTestFinished });

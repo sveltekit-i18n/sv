@@ -38,10 +38,14 @@ npx sv add @sveltekit-i18n="locales:en,cs+format:icu+routing:prefix+typegen:yes+
 The paths below are the default ones of a TypeScript project. A JavaScript
 project gets `.js` files, typed with JSDoc. The server and universal hooks,
 `params`, the routes and `app.html` go where `files` of Kit's options (in
-`sveltekit()`, `files.src` included) puts them. The add-on changes the module
+`sveltekit()`, `files.src` included) puts them, and `app.d.ts` and typegen's
+artifact under `files.src`. The add-on changes the module
 Kit reads there: a file that exists already under one of Kit's
 `moduleExtensions` (`.js` and `.ts` by default), or the `index` of a directory
-of that name, such as `src/hooks.server/index.ts`.
+of that name, such as `src/hooks.server/index.ts`. The modules under
+`src/lib` go to the directory `#lib/*` of the `imports` in `package.json`
+points to, which every generated import goes through, or to `lib` under
+`files.src` when the project maps no `#lib/*` yet.
 
 - `package.json`: the packages of the format, the extensions you chose and,
   with `typegen`, `@sveltekit-i18n/typegen` as a dev dependency. It also adds
@@ -83,7 +87,8 @@ of that name, such as `src/hooks.server/index.ts`.
   and so each disables eslint-plugin-svelte's `no-navigation-without-resolve`.
 - With `routing: custom`: `lang` in `App.Locals` in `src/app.d.ts`.
 - With `typegen`: the plugin in `vite.config.ts`, and `src/i18n-schema.d.ts` in
-  `.gitignore`.
+  `.gitignore`. Under another `files.src`, the plugin's `outFile` names the
+  artifact there, inside the program `tsconfig.json` includes.
 - With `demo`: the page, and its link in sv's list of demos.
 
 It stops before writing anything when `src/lib/i18n.ts` exists and does not
@@ -99,7 +104,10 @@ pathnames are read without the base. It also stops when it cannot read
 `files.routes` (or the `files.src` it defaults under), where the layouts go,
 and when Kit's options cannot be read from the Vite config, which leaves
 `files.routes` unread too: they must be one object literal passed to a single
-`sveltekit()` call.
+`sveltekit()` call. So it does when it cannot tell which directory `#lib`
+maps to: `#lib/*` is not a plain `./<dir>/*`, such as a target per
+condition, one Node refuses or one with a `%`, which Node decodes, or it is
+absent and `files.src` is not a string literal.
 
 When it cannot merge into a file, because the file does not parse or has a
 shape the add-on does not handle (a `handle` or `load` that may come from an
@@ -107,7 +115,8 @@ shape the add-on does not handle (a `handle` or `load` that may come from an
 with `export let`, universal hooks with a `reroute` of their own), it leaves
 that file alone and says what is left to do once it finishes. So it does
 with the hooks, `params` and `app.html` when it cannot read where `files`
-puts them without running the config. Running it a second time changes
+puts them without running the config, and with `app.d.ts` and typegen's
+plugin when it cannot read `files.src`. Running it a second time changes
 nothing.
 
 ## Docs
