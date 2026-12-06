@@ -36,9 +36,12 @@ npx sv add @sveltekit-i18n="locales:en,cs+format:icu+routing:prefix+typegen:yes+
 ## What it changes
 
 The paths below are the default ones of a TypeScript project. A JavaScript
-project gets `.js` files, typed with JSDoc. The add-on changes a file that
-exists already under either extension, or the `index` of a directory of that
-name that Kit reads instead, such as `src/hooks.server/index.ts`.
+project gets `.js` files, typed with JSDoc. The server and universal hooks,
+`params`, the routes and `app.html` go where `files` of Kit's options (in
+`sveltekit()`, `files.src` included) puts them. The add-on changes the module
+Kit reads there: a file that exists already under one of Kit's
+`moduleExtensions` (`.js` and `.ts` by default), or the `index` of a directory
+of that name, such as `src/hooks.server/index.ts`.
 
 - `package.json`: the packages of the format, the extensions you chose and,
   with `typegen`, `@sveltekit-i18n/typegen` as a dev dependency. It also adds
@@ -91,16 +94,21 @@ and does not parse or lacks an export the generated files import, or, with
 `routing: translated`, when `src/lib/i18n.ts` exists and does not parse or
 lacks `reroute`, `delocalize` or `localizePath` (`localizeHref` too, with
 `demo`, and `config`, under a base path); and with either, when it cannot
-read `kit.paths.base` as a string literal (Kit's options in `vite.config.ts`
-that are not an object literal included): the locale helpers and the core's
-pathnames are read without the base.
+read `kit.paths.base` as a string literal: the locale helpers and the core's
+pathnames are read without the base. It also stops when it cannot read
+`files.routes` (or the `files.src` it defaults under), where the layouts go,
+and when Kit's options cannot be read from the Vite config, which leaves
+`files.routes` unread too: they must be one object literal passed to a single
+`sveltekit()` call.
 
 When it cannot merge into a file, because the file does not parse or has a
 shape the add-on does not handle (a `handle` or `load` that may come from an
 `export *`, a `load` declared with `let`, a layout that declares its props
 with `export let`, universal hooks with a `reroute` of their own), it leaves
-that file alone and says what is left to do once it finishes. Running it a
-second time changes nothing.
+that file alone and says what is left to do once it finishes. So it does
+with the hooks, `params` and `app.html` when it cannot read where `files`
+puts them without running the config. Running it a second time changes
+nothing.
 
 ## Docs
 
