@@ -176,6 +176,37 @@ describe('kit.files', () => {
   });
 });
 
+describe('the `#lib` directory', () => {
+  const lib = (imports: unknown, options = '') => {
+    const cwd = path.join(TEST_DIR, 'unit-lib', String(Math.abs(hash(`${JSON.stringify(imports) ?? ''}:${options}`))));
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.writeFileSync(path.join(cwd, 'vite.config.ts'), `import { sveltekit } from '@sveltejs/kit/vite';\n\nexport default { plugins: [sveltekit({ ${options} })] };\n`);
+    fs.writeFileSync(path.join(cwd, 'package.json'), JSON.stringify(imports === undefined ? {} : { imports }));
+    return readKitConfig(cwd).lib;
+  };
+
+  test('is where `#lib/*` points, else `lib` under `files.src`', () => {
+    expect(lib({ '#lib': './src/lib/index.js', '#lib/*': './src/lib/*' })).toEqual({ known: true, value: 'src/lib' });
+    expect(lib({ '#lib/*': './source/lib/*' }, "files: { src: 'app' }")).toEqual({ known: true, value: 'source/lib' });
+    expect(lib(undefined)).toEqual({ known: true, value: 'src/lib' });
+    expect(lib({ '#app/*': './src/app/*' }, "files: { src: './app/' }")).toEqual({ known: true, value: 'app/lib' });
+  });
+
+  test('is unknown where the add-on cannot map it to one directory', () => {
+    expect(lib({ '#lib/*': { browser: './src/lib/browser/*', default: './src/lib/*' } })).toEqual({ known: false });
+    expect(lib({ '#lib/*': ['./src/lib/*'] })).toEqual({ known: false });
+    expect(lib({ '#lib/*': './src/lib/*.js' })).toEqual({ known: false });
+    expect(lib({ '#lib/*': 'lib/*' })).toEqual({ known: false });
+    // Node refuses a target with any of these segments past its leading `.`.
+    for (const target of ['./src/../lib/*', './../lib/*', './src/./lib/*', './src//lib/*', './node_modules/lib/*', './src/%2E%2E/lib/*', './my%20src/lib/*']) {
+      expect(lib({ '#lib/*': target }), target).toEqual({ known: false });
+    }
+    expect(lib(['./src/lib/*'])).toEqual({ known: false });
+    expect(lib(undefined, 'files: { src: process.env.SRC }')).toEqual({ known: false });
+  });
+});
+
 /** A directory name per config, so the cases never share one. */
 function hash(text: string): number {
   let value = 0;

@@ -21,6 +21,8 @@ export type KitConfig = {
   /** Whether Kit's options are one object literal of `sveltekit()`, or absent. */
   options: boolean;
   base: Base;
+  /** `files.src`, which the other paths default under. */
+  src: Known<string>;
   files: {
     hooksServer: Known<string>;
     hooksUniversal: Known<string>;
@@ -29,6 +31,11 @@ export type KitConfig = {
     appTemplate: Known<string>;
   };
   moduleExtensions: Known<string[]>;
+  /**
+   * The directory `#lib` maps to: where `#lib/*` of the `imports` of
+   * `package.json` points, else `lib` under `files.src`, where the add-on maps it.
+   */
+  lib: Known<string>;
 };
 
 type ObjectNode = AstTypes.ObjectExpression;
@@ -158,6 +165,31 @@ const relative = (cwd: string, value: Known<string>): Known<string> => (
   value.known ? known(path.relative(cwd, path.resolve(cwd, value.value)).split(path.sep).join('/')) : value
 );
 
+/** The directory a `./<dir>/*` target names, the one shape the add-on reads. */
+const LIB_TARGET = /^\.\/([^*]+)\/\*$/;
+
+/**
+ * A directory Node resolves a target to as it is spelled: no segment it refuses
+ * past the leading `.`, and no `%`, which it would decode.
+ */
+const plainDirectory = (directory: string): boolean => !directory.includes('%')
+  && directory.split(/[/\\]/).every((segment) => !/^(?:|\.|\.\.|node_modules)$/i.test(segment));
+
+const libDirectory = (cwd: string, fallback: Known<string>): Known<string> => {
+  let imports: unknown;
+  try {
+    imports = (JSON.parse(loadFile(cwd, 'package.json') || '{}') as { imports?: unknown }).imports;
+  } catch {
+    return UNKNOWN;
+  }
+  if (imports === undefined) return fallback;
+  if (typeof imports !== 'object' || imports === null || Array.isArray(imports)) return UNKNOWN;
+  if (!Object.hasOwn(imports, '#lib/*')) return fallback;
+  const target = (imports as Record<string, unknown>)['#lib/*'];
+  const match = typeof target === 'string' ? LIB_TARGET.exec(target) : null;
+  return match && plainDirectory(match[1]) ? known(match[1]) : UNKNOWN;
+};
+
 export const readKitConfig = (cwd: string): KitConfig => {
   const kit = kitOptions(cwd);
 
@@ -170,6 +202,7 @@ export const readKitConfig = (cwd: string): KitConfig => {
   return {
     options: kit !== undefined,
     base: stringOption(paths, 'base', known('')),
+    src: relative(cwd, src),
     files: {
       hooksServer: relative(cwd, stringOption(hooks, 'server', under('hooks.server'))),
       hooksUniversal: relative(cwd, stringOption(hooks, 'universal', under('hooks'))),
@@ -178,5 +211,6 @@ export const readKitConfig = (cwd: string): KitConfig => {
       appTemplate: relative(cwd, stringOption(files, 'appTemplate', under('app.html'))),
     },
     moduleExtensions: listOption(kit, 'moduleExtensions', ['.js', '.ts']),
+    lib: relative(cwd, libDirectory(cwd, under('lib'))),
   };
 };

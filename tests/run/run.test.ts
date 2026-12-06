@@ -26,6 +26,14 @@ const depend = (name: string, version: string) => (cwd: string): void => edit(cw
 /** Adds `options` to those of `sveltekit()` in the project's Vite config. */
 const kitOptions = (options: string) => (cwd: string): void => edit(cwd, 'vite.config.ts', (content) => content.replace('adapter: adapter()', `adapter: adapter(),\n\t\t\t${options}`));
 
+/** Sets the `imports` of the project's `package.json`, or removes them. */
+const imports = (map: Record<string, unknown> | undefined) => (cwd: string): void => edit(cwd, 'package.json', (content) => {
+  const data = JSON.parse(content) as { imports?: unknown };
+  if (map) data.imports = map;
+  else delete data.imports;
+  return JSON.stringify(data, null, 2);
+});
+
 const run = async (cwd: string, options: Record<string, unknown>) => {
   const { status } = await add({ cwd, addons: { [addon.id]: addon }, options: { [addon.id]: options } });
   return status[addon.id];
@@ -148,6 +156,17 @@ describe('cancels before any write', () => {
     const [reason] = await cancels(cwd);
     expect(reason).toContain('`files.routes`');
     expect(reason).not.toContain('object literal in the one');
+  });
+
+  test('a `#lib` the add-on cannot map to a directory', async () => {
+    const conditional = project('lib-conditional', (dir) => edit(dir, 'package.json', (content) => {
+      const data = JSON.parse(content) as { imports: Record<string, unknown> };
+      data.imports['#lib/*'] = { browser: './src/lib/browser/*', default: './src/lib/*' };
+      return JSON.stringify(data, null, 2);
+    }));
+    const [reason] = await cancels(conditional);
+    expect(reason).toContain('which directory `#lib` maps to');
+    expect(fs.existsSync(path.join(conditional, 'src/lib/i18n.ts'))).toBe(false);
   });
 
   test('Kit options the add-on cannot read', async () => {
@@ -322,6 +341,72 @@ describe('leaves a file alone, and says so', () => {
     expect(nextSteps(prefix).join('\n')).toContain('source/routes/[[lang=locale]]/');
   });
 
+  test('writes `app.d.ts` and typegen\'s artifact under `files.src`', async () => {
+    const moved = (dir: string): void => {
+      kitOptions("files: { src: 'source' }")(dir);
+      fs.renameSync(path.join(dir, 'src'), path.join(dir, 'source'));
+      imports({ '#lib/*': './source/lib/*' })(dir);
+    };
+    const cwd = project('files-src-typegen', moved);
+    expect(await run(cwd, { ...DEFAULTS, routing: 'custom', typegen: true })).toBe('success');
+    expect(read(cwd, 'source/app.d.ts')).toMatch(/lang\?: string/);
+    expect(read(cwd, 'vite.config.ts')).toContain("outFile: 'source/i18n-schema.d.ts'");
+    expect(read(cwd, '.gitignore')).toContain('source/i18n-schema.d.ts');
+    expect(read(cwd, '.gitignore')).not.toMatch(/^src\/i18n-schema\.d\.ts$/m);
+    expect(fs.existsSync(path.join(cwd, 'src'))).toBe(false);
+
+    const root = project('files-src-root', (dir) => {
+      kitOptions("files: { src: '.' }")(dir);
+      for (const entry of fs.readdirSync(path.join(dir, 'src'))) fs.renameSync(path.join(dir, 'src', entry), path.join(dir, entry));
+      fs.rmdirSync(path.join(dir, 'src'));
+      imports({ '#lib/*': './lib/*' })(dir);
+    });
+    expect(await run(root, { ...DEFAULTS, routing: 'custom', typegen: true })).toBe('success');
+    expect(read(root, 'app.d.ts')).toMatch(/lang\?: string/);
+    expect(read(root, 'vite.config.ts')).toContain("outFile: 'i18n-schema.d.ts'");
+    expect(read(root, '.gitignore')).toMatch(/^i18n-schema\.d\.ts$/m);
+    expect(fs.existsSync(path.join(root, 'src'))).toBe(false);
+
+    const plain = project('src-typegen');
+    expect(await run(plain, { ...DEFAULTS, routing: 'custom', typegen: true })).toBe('success');
+    expect(read(plain, 'vite.config.ts')).not.toContain('outFile');
+    expect(read(plain, '.gitignore')).toContain('src/i18n-schema.d.ts');
+  });
+
+  test('writes the lib modules where `#lib` maps, else under `files.src`', async () => {
+    const prefix = { ...DEFAULTS, locales: 'en,cs', routing: 'prefix' };
+
+    // The project's own `#lib/*`, under a moved `files.src`.
+    const source = project('lib-imports', (dir) => {
+      kitOptions("files: { src: 'source' }")(dir);
+      fs.renameSync(path.join(dir, 'src'), path.join(dir, 'source'));
+      imports({ '#lib/*': './source/lib/*' })(dir);
+    });
+    expect(await run(source, prefix)).toBe('success');
+    for (const file of ['i18n.ts', 'locale.ts', 'translations/en/common.json', 'translations/cs/common.json']) {
+      expect(fs.existsSync(path.join(source, 'source/lib', file)), file).toBe(true);
+    }
+    expect(fs.existsSync(path.join(source, 'src'))).toBe(false);
+    expect((JSON.parse(read(source, 'package.json')) as { imports: unknown }).imports).toEqual({ '#lib/*': './source/lib/*', '#lib': './source/lib/index.js' });
+    expect(nextSteps(prefix).join('\n')).toContain('source/lib/translations/<locale>/');
+
+    // `#lib/*` wins over `files.src`: it is what the generated imports resolve through.
+    const shared = project('lib-elsewhere', imports({ '#lib/*': './shared/*' }));
+    expect(await run(shared, DEFAULTS)).toBe('success');
+    expect(read(shared, 'shared/i18n.ts')).toContain('defineI18n');
+    expect(fs.existsSync(path.join(shared, 'src/lib/i18n.ts'))).toBe(false);
+
+    // No `#lib` yet: the add-on maps it under `files.src`.
+    const fresh = project('lib-unmapped', (dir) => {
+      kitOptions("files: { src: 'app' }")(dir);
+      fs.renameSync(path.join(dir, 'src'), path.join(dir, 'app'));
+      imports(undefined)(dir);
+    });
+    expect(await run(fresh, DEFAULTS)).toBe('success');
+    expect(read(fresh, 'app/lib/i18n.ts')).toContain('defineI18n');
+    expect((JSON.parse(read(fresh, 'package.json')) as { imports: unknown }).imports).toEqual({ '#lib': './app/lib/index.js', '#lib/*': './app/lib/*' });
+  });
+
   test('a `files` path the add-on cannot read', async () => {
     const translated = { ...DEFAULTS, locales: 'en,cs', routing: 'translated' };
     const cwd = project('files-unknown', kitOptions('files: { hooks: { server: process.env.SERVER, universal: `${process.env.DIR}/hooks` }, appTemplate: process.env.TEMPLATE }'));
@@ -349,6 +434,21 @@ describe('leaves a file alone, and says so', () => {
     expect(fs.existsSync(path.join(extensions, 'src/hooks.server.ts'))).toBe(false);
     expect(read(extensions, 'src/app.html')).toContain('lang="%lang%"');
     expect(nextSteps(DEFAULTS).join('\n')).toContain('cannot read `moduleExtensions` of Kit\'s options');
+    // `app.d.ts` and typegen's artifact go under `files.src`.
+    const custom = { ...DEFAULTS, routing: 'custom', typegen: true };
+    const source = project('files-unknown-src', (dir) => {
+      kitOptions("files: { src: process.env.SRC, routes: 'src/routes', hooks: { server: 'src/hooks.server' }, appTemplate: 'src/app.html' }")(dir);
+      imports({ '#lib/*': './src/lib/*' })(dir);
+    });
+    const types = read(source, 'src/app.d.ts');
+    expect(await run(source, custom)).toBe('success');
+    expect(read(source, 'src/app.d.ts')).toBe(types);
+    expect(read(source, 'vite.config.ts')).not.toContain('typegen(');
+    expect(read(source, '.gitignore')).not.toContain('i18n-schema.d.ts');
+    expect(read(source, 'src/hooks.server.ts')).toContain('#lib/i18n.js');
+    const notes = nextSteps(custom).join('\n');
+    expect(notes).toContain('`lang?: string` to `App.Locals`');
+    expect(notes).toContain("outFile: '<files.src>/i18n-schema.d.ts'");
   });
 
   test('translated routing re-exports reroute from the module Kit reads, and leaves one of the app\'s own alone', async () => {

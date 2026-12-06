@@ -104,7 +104,7 @@ export const i18nModule = (settings: Settings, language: Language, basePath: str
     : 'config';
 
   const wiring = routing === 'translated'
-    ? `// \`reroute\` goes in \`src/hooks\`, the universal hooks; \`delocalize\` and
+    ? `// \`reroute\` goes in the universal hooks; \`delocalize\` and
 // \`localizePath\` give a page's canonical path and its pathname in a locale,
 // and \`localizeHref\` that pathname as a link's \`href\`, under the base path.
 export const { handle, load, use, get, reroute, delocalize, localizePath, localizeHref } = defineI18n(${input}, {
