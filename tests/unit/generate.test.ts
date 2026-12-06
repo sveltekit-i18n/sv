@@ -12,8 +12,10 @@ const settings = (routing: string, extensions: string[] = []): Settings => {
 describe('demo page', () => {
   // Without type information, `svelte/no-navigation-without-resolve` passes an
   // app's own link only when its `href` is a `resolve()` call or names one, so
-  // every link of the page is held to the call itself. A translated pathname
-  // takes `localizeHref` instead, on a line the rule is disabled for.
+  // every link of the page is held to the call itself. A link to a visitor's
+  // pathname, the switcher of a translated or a prefixed page, takes
+  // `localizeHref` instead, on a line the rule is disabled for: `resolve()`
+  // would read it as a route ID.
   test.each(['cookie', 'prefix', 'translated', 'custom'].flatMap((routing) => (
     (['ts', 'js'] as const).flatMap((language) => [[], ['stores']].map((extensions) => ({ routing, language, extensions })))
   )))('each link resolves where it is: $routing, $language, $extensions', ({ routing, language, extensions }) => {
@@ -22,7 +24,7 @@ describe('demo page', () => {
     expect(links.length).toBeGreaterThan(0);
     expect(links).toHaveLength(page.match(/<a\b/g)?.length ?? 0);
     for (const { before, href } of links) {
-      if (routing === 'translated') {
+      if (routing === 'translated' || (routing === 'prefix' && href.includes('target'))) {
         expect(href).toMatch(/^localizeHref\(.*\)$/);
         expect(before.trim()).toBe('<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->');
       } else {
@@ -31,6 +33,7 @@ describe('demo page', () => {
       }
     }
     expect(page.includes("import { resolve } from '$app/paths';")).toBe(routing !== 'translated');
+    if (routing === 'prefix') expect(links.filter(({ href }) => href.startsWith('localizeHref('))).toHaveLength(1);
   });
 });
 

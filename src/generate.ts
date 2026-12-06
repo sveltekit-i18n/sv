@@ -110,7 +110,8 @@ export const i18nModule = (settings: Settings, language: Language, basePath: str
 export const { handle, load, use, get, reroute, delocalize, localizePath, localizeHref } = defineI18n(${input}, {
 ${tab(pathnames(settings))}
 });`
-    : `export const { handle, load, use, get } = defineI18n(${input}, {
+    : `${routing === 'prefix' ? `// \`localizeHref\` gives a path as a link's \`href\`, under the base path.
+export const { handle, load, use, get, localizeHref }` : 'export const { handle, load, use, get }'} = defineI18n(${input}, {
 ${tab(preferredLocale(settings))}
 });`;
 
@@ -166,8 +167,8 @@ ${doc(['@param {string} locale'])}export const prefixOf = (locale${t('string')})
 ${base}
 ${doc(['@param {string} pathname', '@returns {Locale}'])}export const localeOf = (pathname${t('string')})${t('Locale')} =>${basePath ? ' ' : ''}${localeOf};
 
-${ts ? '/** The path without its locale prefix, which a link puts under another locale. */\n' : ''}${doc(['The path without its locale prefix, which a link puts under another locale.', '@param {string} pathname', '@param {string} locale'])}export const routeOf = (pathname${t('string')}, locale${t('string')})${t('string')} =>
-\t${path}.replace(prefixOf(locale), '') || '/';
+${ts ? '/** The path without its locale prefix, which a link puts under another locale. One leading slash: `//x` would link another host. */\n' : ''}${doc(['The path without its locale prefix, which a link puts under another locale. One leading slash: `//x` would link another host.', '@param {string} pathname', '@param {string} locale'])}export const routeOf = (pathname${t('string')}, locale${t('string')})${t('string')} =>
+\t${path}.replace(prefixOf(locale), '').replace(/^\\/+/, '/') || '/';
 
 ${ts ? `/** \`route\` under \`locale\`'s prefix: \`/${example(locales)}/about\`, and \`/about\` in the default locale. */\n` : ''}${doc([`\`route\` under \`locale\`'s prefix: \`/${example(locales)}/about\`, and \`/about\` in the default locale.`, '@param {string} route', '@param {string} locale'])}export const pathOf = (route${t('string')}, locale${t('string')})${t('string')} =>
 \t\`\${prefixOf(locale)}\${route === '/' ? '' : route}\` || '/';
@@ -252,7 +253,9 @@ export const demoPage = (settings: Settings, language: Language): string => {
     ...(routed ? ["import { page } from '$app/state';"] : []),
     ...(routing === 'prefix' && ts ? ["import type { Path } from '$app/types';", "import type { PageProps } from './$types';"] : []),
     '',
-    routing === 'translated' ? "import { delocalize, get, localizeHref } from '#lib/i18n.js';" : "import { get } from '#lib/i18n.js';",
+    routing === 'translated'
+      ? "import { delocalize, get, localizeHref } from '#lib/i18n.js';"
+      : `import { get${routing === 'prefix' ? ', localizeHref' : ''} } from '#lib/i18n.js';`,
     ...(routing === 'prefix' ? ["import { LOCALES, localeOf, pathOf, routeOf } from '#lib/locale.js';"] : []),
   ];
 
@@ -285,9 +288,14 @@ export const demoPage = (settings: Settings, language: Language): string => {
 ${read}
 
 const current = $derived(localeOf(page.url.pathname));
-const route = $derived(routeOf(page.url.pathname, current));`;
+const route = $derived(routeOf(page.url.pathname, current));
+
+// \`localizeHref\` gives a path with the base path, so a link takes it as it
+// is: \`resolve()\` would read the visitor's pathname as a route ID, with
+// \`[x]\` as a parameter and \`(x)\` as a group.`;
     switcher = `{#each LOCALES as target (target)}
-\t<a href={resolve(${path('pathOf(route, target)')})} aria-current={target === current ? 'page' : undefined}>{target}</a>
+\t${UNRESOLVED}
+\t<a href={localizeHref(pathOf(route, target), target)} aria-current={target === current ? 'page' : undefined}>{target}</a>
 {/each}`;
     home = `resolve(${path('data.home')})`;
   } else {

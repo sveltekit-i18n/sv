@@ -26,6 +26,8 @@ type Case = {
   moved?: boolean;
   /** A top-level `[slug]` page, which takes `/cs` while the home page is not under the locale segment. */
   slug?: boolean;
+  /** The demo page under `[[lang=locale]]/[...rest]` too, where a visitor's pathname reaches its switcher. */
+  rest?: boolean;
 };
 
 /** What each kind asks for; `defaults` states nothing, so every option takes its default. */
@@ -33,7 +35,7 @@ const CASES: Record<string, Case> = {
   defaults: { locales: ['en'] },
   cookie: { locales: ['en', 'cs'] },
   prefix: { locales: ['en', 'cs'], routing: 'prefix', slug: true },
-  'prefix-base': { locales: ['en', 'cs'], routing: 'prefix', base: '/app' },
+  'prefix-base': { locales: ['en', 'cs'], routing: 'prefix', base: '/app', rest: true },
   'prefix-moved': { locales: ['en', 'cs'], routing: 'prefix', moved: true },
   translated: { locales: ['en', 'cs'], routing: 'translated' },
   'translated-base': { locales: ['en', 'cs'], routing: 'translated', base: '/app', format: 'icu', extensions: ['stores'] },
@@ -146,7 +148,7 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   const cwd = ctx.cwd(testCase);
   const type = testCase.kind.type;
   const settings = CASES[type];
-  const { locales, format = 'curly', routing = 'cookie', typegen = true, extensions = [], base = '', moved = false, slug = false } = settings;
+  const { locales, format = 'curly', routing = 'cookie', typegen = true, extensions = [], base = '', moved = false, slug = false, rest = false } = settings;
   const ts = testCase.variant === 'kit-ts';
 
   // The files and the dependencies.
@@ -183,6 +185,12 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   }
 
   if (slug) write(cwd, 'src/routes/[slug]/+page.svelte', '<h1>Slug</h1>\n');
+  if (rest) {
+    // The demo page where a visitor's pathname reaches it, as a switcher in an app's layout does.
+    for (const file of ['+page.svelte', `+page.${ts ? 'ts' : 'js'}`]) {
+      write(cwd, `src/routes/[[lang=locale]]/[...rest]/${file}`, read(cwd, `src/routes/[[lang=locale]]/demo/sveltekit-i18n/${file}`));
+    }
+  }
   if (moved) {
     write(cwd, 'src/routes/[[lang=locale]]/+page.svelte', read(cwd, 'src/routes/+page.svelte'));
     fs.rmSync(path.join(cwd, 'src/routes/+page.svelte'));
@@ -280,6 +288,22 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
         expect(await heading(page)).toBe(greeting(locale));
         await expectPage(page.getByRole('link', { name: first, exact: true })).toHaveAttribute('href', `${base}/a:b`);
         await expectPage(page.getByRole('link', { name: second, exact: true })).toHaveAttribute('href', `${base}/${second}/a:b`);
+      }
+    }
+    if (rest) {
+      // A pathname is no route ID: brackets and parentheses are the visitor's segments, on the server and
+      // in the browser, and a pathname that starts with two slashes links on this site.
+      for (const [pathname, locale, path_] of [
+        ['/[x]', first, '/[x]'], [`/${second}/[x]`, second, '/[x]'], ['/(x)', first, '/(x)'], [`/${second}/(x)`, second, '/(x)'], ['//x', first, '/x'],
+      ]) {
+        const visited = await page.goto(at(pathname));
+        expect(visited!.status()).toBe(200);
+        expect(await heading(page)).toBe(greeting(locale));
+        const served = await visited!.text();
+        for (const prefix of ['', `/${second}`]) expect(served).toContain(`href="${base}${prefix}${path_}"`);
+        await page.waitForLoadState('networkidle');
+        await expectPage(page.getByRole('link', { name: first, exact: true })).toHaveAttribute('href', `${base}${path_}`);
+        await expectPage(page.getByRole('link', { name: second, exact: true })).toHaveAttribute('href', `${base}/${second}${path_}`);
       }
     }
     return;

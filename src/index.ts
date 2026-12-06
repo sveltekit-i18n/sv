@@ -180,18 +180,23 @@ export default defineAddon({
     if (i18nContent.trim() && !i18nContent.includes('defineI18n')) {
       return cancel(`\`${i18nPath}\` exists already and does not call \`defineI18n\`. Move it out of the way, or wire it as ${DOCS} shows.`);
     }
-    if (routing === 'translated' && i18nContent.trim()) {
-      // What the universal hooks, the redirect and the demo page import from it.
-      const needed = ['reroute', 'delocalize', 'localizePath', ...(demo ? ['localizeHref'] : []), ...(basePath ? ['config'] : [])];
+    // What the universal hooks, the redirect and the demo page import from it.
+    const i18nNeeded = routing === 'translated'
+      ? ['reroute', 'delocalize', 'localizePath', ...(demo ? ['localizeHref'] : []), ...(basePath ? ['config'] : [])]
+      : routing === 'prefix' && demo ? ['localizeHref'] : [];
+    if (i18nNeeded.length && i18nContent.trim()) {
       let names: string[] | undefined;
       try {
         names = exportedNames(parse.script(i18nContent).ast);
       } catch {
-        return cancel(`\`${i18nPath}\` exists already and does not parse. Move it out of the way for \`routing: translated\`.`);
+        return cancel(`\`${i18nPath}\` exists already and does not parse. Move it out of the way for \`routing: ${routing}\`.`);
       }
-      const missing = names && needed.filter((name) => !names.includes(name));
+      const missing = names && i18nNeeded.filter((name) => !names.includes(name));
       if (missing?.length) {
-        return cancel(`\`${i18nPath}\` exists already and does not export ${missing.map((name) => `\`${name}\``).join(', ')}. Move it out of the way for \`routing: translated\`, or pass \`pathnames\` to \`defineI18n\` as ${format.id === 'curly' ? CURLY_TRANSLATED_DOCS : TRANSLATED_DOCS} shows.`);
+        const remedy = routing === 'translated'
+          ? `pass \`pathnames\` to \`defineI18n\` as ${format.id === 'curly' ? CURLY_TRANSLATED_DOCS : TRANSLATED_DOCS} shows`
+          : 'export it from what `defineI18n` returns';
+        return cancel(`\`${i18nPath}\` exists already and does not export ${missing.map((name) => `\`${name}\``).join(', ')}. Move it out of the way for \`routing: ${routing}\`, or ${remedy}.`);
       }
     }
 
@@ -356,7 +361,7 @@ export default defineAddon({
 
     if (routing === 'prefix') {
       steps.push(
-        `Move your routes under ${color.route(`${directory.kitRoutes}/[[lang=locale]]/`)}, so each page answers in every locale, and link with \`resolve(pathOf())\`: \`pathOf\` from ${color.path('#lib/locale')}, \`resolve\` from \`$app/paths\`.`,
+        `Move your routes under ${color.route(`${directory.kitRoutes}/[[lang=locale]]/`)}, so each page answers in every locale, and link to a page in a locale with \`localizeHref(pathOf(path, locale), locale)\`: \`pathOf\` from ${color.path('#lib/locale')}, \`localizeHref\` from ${color.path('#lib/i18n')}. It carries the base path, so the link takes no \`resolve()\`, which reads a path with a leading slash as a route ID, \`[slug]\` and \`(group)\` included. eslint-plugin-svelte's \`no-navigation-without-resolve\` asks for one, so disable it on the link's line${settings.demo ? ', as the demo does' : ''}.`,
         `A prerendered site lists every locale's pages in \`prerender.entries\`, built from \`LOCALES\`: ${color.website(EXAMPLE)}`,
       );
       if (report.stripped.length) {

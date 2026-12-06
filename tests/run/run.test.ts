@@ -97,6 +97,16 @@ describe('cancels before any write', () => {
     expect(broken).toContain('does not parse');
   });
 
+  test('routing: prefix beside an i18n module without the `localizeHref` the demo links with', async () => {
+    const i18n = "import { defineI18n } from 'sveltekit-i18n/kit';\n\nexport const { handle, load, use, get } = defineI18n({});\n";
+    const [reason] = await cancels(project('i18n-short-prefix', (dir) => edit(dir, 'src/lib/i18n.ts', () => i18n)), { routing: 'prefix' });
+    expect(reason).toContain('does not export `localizeHref`');
+    expect(reason).toContain('`routing: prefix`');
+    // Without the demo, nothing imports it.
+    const plain = project('i18n-prefix-plain', (dir) => edit(dir, 'src/lib/i18n.ts', () => i18n));
+    expect(await run(plain, { ...DEFAULTS, routing: 'prefix', demo: false })).not.toBeInstanceOf(Array);
+  });
+
   test('routing: prefix beside a locale module of another setup', async () => {
     const cwd = project('locale', (dir) => edit(dir, 'src/lib/locale.ts', () => "export const locale = 'en';\n"));
     const [reason] = await cancels(cwd, { routing: 'prefix' });
@@ -280,11 +290,14 @@ describe('leaves a file alone, and says so', () => {
     expect(once).not.toContain('Run the redirect');
   });
 
-  test('prefix routing links through resolve(), and needs a Node that strips types on Node only', async () => {
+  test('prefix routing links through localizeHref(), and needs a Node that strips types on Node only', async () => {
     const prefix = { ...DEFAULTS, routing: 'prefix' };
-    expect(await run(project('prefix-steps'), prefix)).toBe('success');
+    const cwd = project('prefix-steps');
+    expect(await run(cwd, prefix)).toBe('success');
     const steps = nextSteps(prefix).join('\n');
-    expect(steps).toContain('resolve(pathOf(');
+    expect(steps).toContain('localizeHref(pathOf(path, locale), locale)');
+    expect(steps).not.toContain('resolve(pathOf(');
+    expect(read(cwd, 'src/lib/i18n.ts')).toContain('export const { handle, load, use, get, localizeHref } = defineI18n(');
     expect(steps).toContain('On Node, build on 22.18 or newer (23.6 on Node 23): Kit\'s build imports src/params.ts and src/lib/locale.ts with');
   });
 
