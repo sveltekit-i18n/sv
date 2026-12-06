@@ -57,7 +57,7 @@
     "@stylistic/eslint-plugin": "^5.10.0",
     "@sveltejs/sv-utils": "^1.0.2",
     "@sveltekit-i18n/base": "^3.4.1",
-    "@sveltekit-i18n/extension-html": "^3.0.2",
+    "@sveltekit-i18n/extension-html": "^3.0.3",
     "@sveltekit-i18n/extension-markdown": "^3.0.0",
     "@sveltekit-i18n/extension-stores": "^3.2.1",
     "@sveltekit-i18n/extension-typed-access": "^3.0.1",
