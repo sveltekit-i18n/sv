@@ -204,6 +204,7 @@ describe('leaves a file alone, and says so', () => {
     expect(read(index, 'src/hooks.server.ts')).toBe(hooks);
     expect(read(index, 'src/params.ts')).toBe(params);
     expect(nextSteps(prefix).join('\n')).toContain('imports src/params/index.ts and src/lib/locale.ts with the runtime itself');
+    expect(nextSteps(prefix).join('\n')).not.toContain('is your own');
 
     const js = project('kit-js', (dir) => {
       for (const file of ['src/hooks.server.js', 'src/hooks.server.ts']) edit(dir, file, () => hooks);
@@ -225,6 +226,8 @@ describe('leaves a file alone, and says so', () => {
     expect(await run(plain, prefix)).toBe('success');
     expect(read(plain, 'src/params.js')).toContain("from '#lib/locale.js'");
     expect(nextSteps(prefix).join('\n')).not.toContain('strips types');
+    // Helpers of the project's own are told what the generated ones do.
+    expect(nextSteps(prefix).join('\n')).toContain('src/lib/locale.js is your own: its `localeOf` must read the first segment decoded, as the `locale` matcher receives it, and its `routeOf` must drop that segment however it is spelled (`/c%73` too) and keep one leading slash');
   });
 
   test('translated routing re-exports reroute from the module Kit reads, and leaves one of the app\'s own alone', async () => {

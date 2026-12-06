@@ -63,6 +63,10 @@ name that Kit reads instead, such as `src/hooks.server/index.ts`.
   with a leading slash as a route ID, so it disables eslint-plugin-svelte's
   `no-navigation-without-resolve`. Your own routes stay where they are; move
   them under that segment to serve them in every locale.
+  A `src/lib/locale.ts` of your own is kept: its `localeOf` must read the
+  first segment decoded, as the `locale` matcher receives it, and its
+  `routeOf` must drop that segment however it is spelled (`/c%73` too) and
+  keep one leading slash, or a link on `//host/x` leaves the site.
 - With `routing: translated`: the `pathnames` of `src/lib/i18n.ts`, a
   catch-all that serves every page at its own pathname in the first locale
   and under `/<locale>` in the others, which you then translate page by page;
