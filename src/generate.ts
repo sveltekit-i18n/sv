@@ -86,7 +86,7 @@ export const i18nModule = (settings: Settings, language: Language, basePath: str
   ];
 
   const config = [
-    `initLocale: ${quote(locales[0])},`,
+    `defaultLocale: ${quote(locales[0])},`,
     ...(basePath ? [`// \`kit.paths.base\`, which every route the core matches starts with.\nbasePath: ${quote(basePath)},`] : []),
     'log: { logger },',
     format.parser ? `parser: parser(${parserOptions(settings)}),` : 'parserOptions: { onReport },',
