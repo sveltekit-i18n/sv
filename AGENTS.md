@@ -140,6 +140,13 @@ Issues for this repo live in the `lib` tracker.
   minute and leaves Vite running.
 - Cases run concurrently, so a test reads `expect` off its context, and a
   helper that runs a command never blocks the event loop.
+- CI (`tests.yml`) runs the suite on each maintained Node LTS line (22, 24
+  and 26), and ESLint without `--fix`. Of the TypeScript SvelteKit 3 asks for
+  (`^6.0.0 || ^7.1.0`), 6 is the lockfile's, which `typecheck` runs on, and
+  the `^6` every generated project installs from `sv create`'s template,
+  which svelte-check runs on. TypeScript 7 ships no compiler API, which
+  ESLint and svelte-check use, so the `TypeScript` job runs `typecheck` alone
+  on it.
 - A transform's output is pinned by an inline snapshot in
   `tests/unit/transforms.test.ts`, which runs the transform again on it and
   expects no change.
