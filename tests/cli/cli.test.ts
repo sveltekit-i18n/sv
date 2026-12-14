@@ -51,7 +51,7 @@ test('the command line runs the built add-on with text options, and a second run
   expect(pkg.devDependencies['@sveltekit-i18n/typegen']).toBe(devDependencies['@sveltekit-i18n/typegen']);
 
   const i18n = read(cwd, 'src/lib/i18n.js');
-  expect(i18n).toContain("initLocale: 'en',");
+  expect(i18n).toContain("defaultLocale: 'en',");
   expect(i18n).toContain('parser: parser({ onReport, ignoreTag: true }),');
   expect(i18n).toContain('extensions: [typedAccess, html({ onReport }), stores]');
   expect(fs.existsSync(path.join(cwd, 'src/lib/locale.js'))).toBe(true);
