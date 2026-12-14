@@ -4,84 +4,26 @@ on:
   workflow_call:
   workflow_dispatch:
   pull_request:
-    types: [opened,reopened,synchronize]
+    types: [opened,reopened,synchronize,ready_for_review]
   push:
     branches:
       - master
 
 jobs:
+  # The legs are the family's matrix, described once in base's `matrix.yml`:
+  # the suite on Linux, on each maintained Node line. `sv/testing` installs
+  # every project it generates with pnpm and serves it to Chromium, so the
+  # suite runs on Linux alone and needs both set up first.
   Tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      matrix:
-        # The maintained LTS lines; engines declares >=22.
-        node-version: [22, 24, 26]
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      # `sv/testing` installs every project it generates with pnpm.
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: ${{ matrix.node-version }}
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Test
-        run: npm run test
-
-  Lint:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - name: Install Dependencies
-        run: npm ci
-
-      # Without `--fix`, which `npm run lint` passes: a finding fails the job.
-      - name: Lint
-        run: npx eslint .
-
-  # TypeScript 6 is the lockfile's, and every project the suite generates
-  # installs the ^6 `sv create` writes, which svelte-check runs on, so `Tests`
-  # covers it. TypeScript 7, npm's latest, ships no compiler API, which
-  # ESLint and svelte-check use, so this leg compiles the package alone.
-  TypeScript:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Install TypeScript 7
-        run: npm install --no-save typescript@^7
-
-      - name: Typecheck
-        run: npm run typecheck
+    uses: sveltekit-i18n/base/.github/workflows/matrix.yml@master
+    with:
+      setup: npm install --global pnpm@10 && npx playwright install --with-deps chromium
+      test: npm run test
+      platforms: false
+      # TypeScript 6 is the lockfile's, and every project the suite generates
+      # installs the ^6 `sv create` writes, which svelte-check runs on, so the
+      # suite covers it. TypeScript 7, npm's latest, ships no compiler API,
+      # which ESLint and svelte-check use, so its leg compiles the package
+      # alone.
+      typescript-7: npm run typecheck
+      timeout-minutes: 60
