@@ -1,3 +1,5 @@
+[![npm version](https://badge.fury.io/js/@sveltekit-i18n%2Fsv.svg)](https://badge.fury.io/js/@sveltekit-i18n%2Fsv) [![Tests](https://github.com/sveltekit-i18n/sv/actions/workflows/tests.yml/badge.svg)](https://github.com/sveltekit-i18n/sv/actions/workflows/tests.yml)
+
 # @sveltekit-i18n/sv
 
 A [Svelte CLI](https://svelte.dev/docs/cli) add-on that sets
