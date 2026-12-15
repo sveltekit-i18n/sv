@@ -194,8 +194,9 @@ flagged for review. `publish.yml` writes `BENCH.md` into the release commit.
 
 A release is planned with the rest of the family (base's §4, *Releases*),
 last: after every package it installs, `sveltekit-i18n` included. A release
-of one of those is a release of this package, whose devDependencies move to
-it first. `README.md` is the npm page, so it describes the version being
+of one of those is a release of this package, whose devDependencies and
+lockfile move to it first, even when this package needs nothing it brings:
+the range it writes into an app is that devDependency's. `README.md` is the npm page, so it describes the version being
 published, and each of its links resolves.
 
 The first version, `1.0.0-next.0`, is published by hand
