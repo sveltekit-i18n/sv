@@ -15,6 +15,10 @@ jobs:
   # every project it generates with pnpm and serves it to Chromium, so the
   # suite runs on Linux alone and needs both set up first.
   Tests:
+    # The automation app pushes nothing here but the release commit of
+    # `publish.yml`, which changes only the version and BENCH.md, on the
+    # commit its `tests` job ran this on.
+    if: github.event_name != 'push' || github.actor != 'automation-for-actions[bot]'
     uses: sveltekit-i18n/base/.github/workflows/matrix.yml@master
     with:
       setup: npm install --global pnpm@10 && npx playwright install --with-deps chromium
