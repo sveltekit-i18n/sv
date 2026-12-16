@@ -1,7 +1,7 @@
 {
   "name": "@sveltekit-i18n/sv",
   "version": "1.2.0",
-  "description": "Svelte CLI add-on that sets sveltekit-i18n up in a SvelteKit project: npx sv add @sveltekit-i18n",
+  "description": "Svelte CLI add-on that sets sveltekit-i18n up in a SvelteKit project: npx sv add \"@sveltekit-i18n\"",
   "type": "module",
   "exports": {
     ".": {
