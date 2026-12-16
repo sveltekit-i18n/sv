@@ -17,7 +17,7 @@ import { defineAddon } from 'sv';
 import { UNPARSED, exportedNames, importNamed } from './ast.js';
 import { readKitConfig, type Known } from './config.js';
 import { prefixDemoLink } from './demo.js';
-import { demoLoad, demoPage, extractParams, i18nModule, json, localeModule, messages, paramsModule } from './generate.js';
+import { demoLoad, demoPage, i18nModule, json, localeModule, messages, paramsModule, typegenOptions } from './generate.js';
 import { hooksServer, hooksUniversal } from './hooks.js';
 import { newLayout, rootLayout } from './layout.js';
 import { layoutLoad } from './load.js';
@@ -384,13 +384,13 @@ export default defineAddon({
     }
 
     if (typegen && !src.known) {
-      report.notes.push(`The add-on cannot read \`files.src\` of Kit's options without running the config, so typegen's plugin is not in the Vite config: its artifact has to land under \`files.src\`, where the project's \`tsconfig.json\` includes it. Add \`typegen({ config: '${i18nPath}', extractParams: ${extractParams(settings)}, outFile: '<files.src>/i18n-schema.d.ts' })\` from \`@sveltekit-i18n/typegen\` after \`sveltekit()\`, and that path to \`.gitignore\`.`);
+      report.notes.push(`The add-on cannot read \`files.src\` of Kit's options without running the config, so typegen's plugin is not in the Vite config: its artifact has to land under \`files.src\`, where the project's \`tsconfig.json\` includes it. Add \`typegen({ config: '${i18nPath}', ${typegenOptions(settings)}, outFile: '<files.src>/i18n-schema.d.ts' })\` from \`@sveltekit-i18n/typegen\` after \`sveltekit()\`, and that path to \`.gitignore\`.`);
     }
     if (typegen && src.known) {
       // typegen writes under `src` unless told otherwise, so the default layout keeps the call it always had.
       const schemaPath = posix.join(src.value, 'i18n-schema.d.ts');
       const outFile = src.value === 'src' ? '' : `, outFile: '${schemaPath}'`;
-      const call = `typegen({ config: '${i18nPath}', extractParams: ${extractParams(settings)}${outFile} })`;
+      const call = `typegen({ config: '${i18nPath}', ${typegenOptions(settings)}${outFile} })`;
       if (fileExists(cwd, file.viteConfig)) {
         sv.file(file.viteConfig, transforms.script(({ ast, content, js }) => {
           if (content.includes('typegen(')) return false;

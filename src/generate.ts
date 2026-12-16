@@ -1,4 +1,5 @@
 import type { Settings } from './options.js';
+import type { Extension } from './packages.js';
 
 type Language = 'ts' | 'js';
 
@@ -8,19 +9,63 @@ const quote = (value: string): string => `'${value.replace(/\\/g, '\\\\').replac
 
 const list = (values: string[]): string => `[${values.map(quote).join(', ')}]`;
 
-/** `html` or `markdown`, which renders a message with `T`: the add-on sets up one of them. */
-const rich = ({ extensions }: Settings) => extensions.find(({ demo }) => demo === 'component');
+/** The demo's messages and documents live in this namespace, the one the config loads. */
+const NAMESPACE = 'common';
+
+const DOCS = 'https://sveltekit-i18n.github.io';
+
+/** `html` and `markdown`, which render a message that is a string with `T`. */
+const strings = ({ extensions }: Settings): Extension[] => extensions.filter(({ markup }) => markup);
+
+/**
+ * The keys a format of strings renders beside another, under its own name:
+ * `T` takes a message with the format applied first unless a later one's
+ * `match` takes it, so every one but the first needs a `match`.
+ */
+const matched = (settings: Settings, extension: Extension): string | undefined => (
+  strings(settings).indexOf(extension) > 0 ? `${NAMESPACE}.${extension.id}.` : undefined
+);
+
+/** What `extensions: [ … ]` holds for `extension`, with the `match` it needs beside the formats before it. */
+const expression = (settings: Settings, extension: Extension): string => {
+  const prefix = matched(settings, extension);
+  return prefix ? `${extension.importName}({ onReport, match: [/^${prefix.replace(/[.-]/g, '\\$&')}/] })` : extension.expression;
+};
+
+/**
+ * The demo's keys under the namespace, one per format of `T`: the message of
+ * the first format of strings, under its `match` that of the second, and a
+ * document of each structured format under the format's name.
+ */
+const demoKeys = (settings: Settings): { key: string; extension: Extension }[] => settings.extensions.flatMap((extension) => {
+  if (extension.markup) return [{ key: `${matched(settings, extension) ?? `${NAMESPACE}.`}docs`, extension }];
+  if (extension.document) return [{ key: `${NAMESPACE}.${extension.id}`, extension }];
+  return [];
+});
+
+/** Where the demo's document of `extension` links: the extension's own docs. */
+export const documentHref = (extension: Extension): string => `https://github.com/sveltekit-i18n/extensions/tree/master/extension-${extension.id}`;
 
 /** Whether ICU reads `<…>` as text: `html`'s tags, and `markdown`'s autolinks and raw HTML, are not ICU's. */
-const ignoreTag = (settings: Settings): boolean => settings.format.id === 'icu' && rich(settings) !== undefined;
+const ignoreTag = (settings: Settings): boolean => settings.format.id === 'icu' && strings(settings).length > 0;
 
 /** The parser's options. */
 const parserOptions = (settings: Settings): string => (ignoreTag(settings) ? '{ onReport, ignoreTag: true }' : '{ onReport }');
 
 /** What typegen's `extractParams` gets: the parser's package, and the parser's options where they change what a message names. */
-export const extractParams = (settings: Settings): string => {
+const extractParams = (settings: Settings): string => {
   const options = ignoreTag(settings) ? ', options: { ignoreTag: true }' : '';
   return `{ from: ${quote(settings.format.from)}${options} }`;
+};
+
+/**
+ * typegen's options past `config`: `extractParams`, and the detectors of the
+ * structured formats in `documents`, without which a document's key is no key
+ * of `T`'s.
+ */
+export const typegenOptions = (settings: Settings): string => {
+  const documents = settings.extensions.filter(({ document }) => document);
+  return `extractParams: ${extractParams(settings)}${documents.length ? `, documents: [${documents.map((extension) => `{ from: ${quote(extension.package)} }`).join(', ')}]` : ''}`;
 };
 
 /** A locale to name in a comment's example path. */
@@ -100,10 +145,15 @@ export const i18nModule = (settings: Settings, language: Language, basePath: str
   ];
 
   const input = extensions.length
-    ? `{ ...config, extensions: [${extensions.map(({ expression }) => expression).join(', ')}] }`
+    ? `{ ...config, extensions: [${extensions.map((extension) => expression(settings, extension)).join(', ')}] }`
     : 'config';
 
-  const wiring = routing === 'translated'
+  const [first, ...others] = strings(settings);
+  const formats = others.map((extension) => comment(`\`T\` renders the keys under \`${matched(settings, extension)}\` with \`${extension.id}\`, and every other message that is no document with \`${first.id}\`.`)).join('\n');
+  // A blank comment line keeps it apart from the comment on the exports that follows it.
+  const separator = routing === 'prefix' || routing === 'translated' ? '\n//\n' : '\n';
+
+  const wiring = (formats ? `${formats}${separator}` : '') + (routing === 'translated'
     ? `// \`reroute\` goes in the universal hooks; \`delocalize\` and
 // \`localizePath\` give a page's canonical path and its pathname in a locale,
 // and \`localizeHref\` that pathname as a link's \`href\`, under the base path.
@@ -113,7 +163,7 @@ ${tab(pathnames(settings))}
     : `${routing === 'prefix' ? `// \`localizeHref\` gives a path as a link's \`href\`, under the base path.
 export const { handle, load, use, get, localizeHref }` : 'export const { handle, load, use, get }'} = defineI18n(${input}, {
 ${tab(preferredLocale(settings))}
-});`;
+});`);
 
   return `${imports.join('\n')}
 
@@ -207,13 +257,17 @@ export const params = defineParams({
 `;
 
 /** The demo's messages, in English: marked for translating in a locale of any other language. */
-export const messages = (settings: Settings, locale: string): Record<string, string> => {
+export const messages = (settings: Settings, locale: string): Record<string, unknown> => {
   const mark = locale.split('-')[0] === 'en' ? '' : `[${locale}] `;
-  const link = rich(settings)?.link;
   return {
     greeting: `${mark}${settings.format.greeting('Hello')}`,
     'nav.home': `${mark}Home`,
-    ...(link ? { docs: `${mark}Read ${link('the documentation', 'https://sveltekit-i18n.github.io')}.` } : {}),
+    ...Object.fromEntries(demoKeys(settings).map(({ key, extension }) => [
+      key.slice(NAMESPACE.length + 1),
+      extension.markup
+        ? `${mark}Read ${extension.markup.of({ text: 'the documentation', href: DOCS })}, written in ${extension.markup.name}.`
+        : extension.document?.of({ text: `${mark}${extension.document.name} documents`, href: documentHref(extension) }),
+    ])),
   };
 };
 
@@ -243,7 +297,7 @@ ${ts ? 'export const load: PageLoad = async ({ url }) => {' : "/** @type {import
 `;
 };
 
-export const json = (data: Record<string, string>): string => `${JSON.stringify(data, null, '\t')}\n`;
+export const json = (data: Record<string, unknown>): string => `${JSON.stringify(data, null, '\t')}\n`;
 
 /** What lets a link through eslint-plugin-svelte's `no-navigation-without-resolve`, which takes only a `resolve()` call. */
 const UNRESOLVED = '<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->';
@@ -256,8 +310,9 @@ const UNRESOLVED = '<!-- eslint-disable-next-line svelte/no-navigation-without-r
 export const demoPage = (settings: Settings, language: Language): string => {
   const ts = language === 'ts';
   const { routing, extensions } = settings;
-  const stores = extensions.some(({ demo }) => demo === 'stores');
-  const docs = rich(settings) !== undefined;
+  const stores = extensions.some(({ id }) => id === 'stores');
+  const formats = demoKeys(settings);
+  const docs = formats.length > 0;
 
   const routed = routing === 'prefix' || routing === 'translated';
   const imports = [
@@ -334,6 +389,8 @@ ${persist}`;
   }
 
   const component = stores ? 'instance.T' : 'i18n.T';
+  // A document renders blocks of its own, which a browser moves out of a `<p>`.
+  const rendered = formats.map(({ key, extension }) => (extension.document ? `<${component} key="${key}" />` : `<p><${component} key="${key}" /></p>`));
 
   return `<script${ts ? ' lang="ts"' : ''}>
 ${tab(imports.join('\n'))}
@@ -342,7 +399,7 @@ ${tab(script)}
 </script>
 
 <h1>{${t}('common.greeting', { name: 'World' })}</h1>
-${docs ? `\n<p><${component} key="common.docs" /></p>\n` : ''}
+${docs ? `\n${rendered.join('\n')}\n` : ''}
 <nav>
 ${tab(switcher)}
 </nav>

@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 
-import { demoLoad, demoPage } from '../../src/generate.js';
+import { demoLoad, demoPage, i18nModule, messages, typegenOptions } from '../../src/generate.js';
 import { readOptions, type Settings } from '../../src/options.js';
 
-const settings = (routing: string, extensions: string[] = []): Settings => {
-  const read = readOptions({ locales: 'en,cs', format: 'curly', routing, typegen: true, extensions, demo: true });
+const settings = (routing: string, extensions: string[] = [], format = 'curly'): Settings => {
+  const read = readOptions({ locales: 'en,cs', format, routing, typegen: true, extensions, demo: true });
   if (typeof read === 'string') throw new Error(read);
   return read;
 };
@@ -96,5 +96,147 @@ describe('demo page under routing: prefix', () => {
     const home = new RegExp(source ?? '(?!)');
     for (const id of ['/[[lang=locale]]', '/(app)/[[lang=locale]]', '/[[lang=locale]]/(home)', '/(a)/(b)/[[lang=locale]]/(c)/(d)']) expect(home.test(id), id).toBe(true);
     for (const id of ['/', '/[slug]', '/[[slug]]', '/[[lang=locale]]/about', '/about/[[lang=locale]]', '/[[lang=locale]]/[slug]', '/[...rest]']) expect(home.test(id), id).toBe(false);
+  });
+});
+
+describe('formats of T', () => {
+  test('markdown beside html takes the keys under its own name, which a comment says', () => {
+    const module = i18nModule(settings('cookie', ['html', 'markdown', 'slate']), 'ts', undefined);
+    expect(module.split('\n').filter((line) => line.startsWith('//') || line.includes('defineI18n(')).slice(-3).join('\n')).toMatchInlineSnapshot(`
+      "// \`T\` renders the keys under \`common.markdown.\` with \`markdown\`, and every
+      // other message that is no document with \`html\`.
+      export const { handle, load, use, get } = defineI18n({ ...config, extensions: [html({ onReport }), markdown({ onReport, match: [/^common\\.markdown\\./] }), slate({ onReport })] }, {"
+    `);
+    // Under a routing whose exports carry a comment of their own, a blank comment line keeps the two apart.
+    const separated = (routing: string): string => {
+      const lines = i18nModule(settings(routing, ['html', 'markdown']), 'ts', undefined).split('\n');
+      const at = lines.findIndex((line) => line.includes('other message that is no document'));
+      return lines.slice(at, at + 3).join('\n');
+    };
+    expect(separated('prefix')).toMatchInlineSnapshot(`
+      "// other message that is no document with \`html\`.
+      //
+      // \`localizeHref\` gives a path as a link's \`href\`, under the base path."
+    `);
+    expect(separated('translated')).toMatchInlineSnapshot(`
+      "// other message that is no document with \`html\`.
+      //
+      // \`reroute\` goes in the universal hooks; \`delocalize\` and"
+    `);
+    // Alone, each renders every message, without a `match`.
+    expect(i18nModule(settings('cookie', ['markdown']), 'ts', undefined)).toContain('extensions: [markdown({ onReport })]');
+    expect(i18nModule(settings('cookie', ['html']), 'ts', undefined)).not.toContain('renders the keys under');
+  });
+
+  test('the demo holds a message per format of strings and a document per structured format', () => {
+    expect(messages(settings('cookie', ['html', 'markdown', 'slate', 'portable-text', 'prosemirror', 'contentful']), 'cs')).toMatchInlineSnapshot(`
+      {
+        "contentful": {
+          "content": [
+            {
+              "content": [
+                {
+                  "content": [
+                    {
+                      "data": {},
+                      "marks": [],
+                      "nodeType": "text",
+                      "value": "[cs] Contentful documents",
+                    },
+                  ],
+                  "data": {
+                    "uri": "https://github.com/sveltekit-i18n/extensions/tree/master/extension-contentful",
+                  },
+                  "nodeType": "hyperlink",
+                },
+              ],
+              "data": {},
+              "nodeType": "paragraph",
+            },
+          ],
+          "data": {},
+          "nodeType": "document",
+        },
+        "docs": "[cs] Read <a href="https://sveltekit-i18n.github.io">the documentation</a>, written in HTML.",
+        "greeting": "[cs] Hello, {{name}}!",
+        "markdown.docs": "[cs] Read [the documentation](https://sveltekit-i18n.github.io), written in Markdown.",
+        "nav.home": "[cs] Home",
+        "portable-text": [
+          {
+            "_type": "block",
+            "children": [
+              {
+                "_type": "span",
+                "marks": [
+                  "docs",
+                ],
+                "text": "[cs] Portable Text documents",
+              },
+            ],
+            "markDefs": [
+              {
+                "_key": "docs",
+                "_type": "link",
+                "href": "https://github.com/sveltekit-i18n/extensions/tree/master/extension-portable-text",
+              },
+            ],
+            "style": "normal",
+          },
+        ],
+        "prosemirror": {
+          "content": [
+            {
+              "content": [
+                {
+                  "marks": [
+                    {
+                      "attrs": {
+                        "href": "https://github.com/sveltekit-i18n/extensions/tree/master/extension-prosemirror",
+                      },
+                      "type": "link",
+                    },
+                  ],
+                  "text": "[cs] ProseMirror documents",
+                  "type": "text",
+                },
+              ],
+              "type": "paragraph",
+            },
+          ],
+          "type": "doc",
+        },
+        "slate": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "text": "[cs] Slate documents",
+                    "type": "text",
+                  },
+                ],
+                "type": "link",
+                "url": "https://github.com/sveltekit-i18n/extensions/tree/master/extension-slate",
+              },
+            ],
+            "type": "paragraph",
+          },
+        ],
+      }
+    `);
+  });
+
+  test('the demo page renders each, a document outside a paragraph', () => {
+    const page = demoPage(settings('cookie', ['html', 'markdown', 'portable-text', 'stores']), 'ts');
+    expect(page.split('\n').filter((line) => line.includes('.T ')).join('\n')).toMatchInlineSnapshot(`
+      "<p><instance.T key="common.docs" /></p>
+      <p><instance.T key="common.markdown.docs" /></p>
+      <instance.T key="common.portable-text" />"
+    `);
+  });
+
+  test('typegen reads the documents of the structured formats', () => {
+    expect(typegenOptions(settings('cookie', ['markdown', 'slate', 'contentful'], 'icu'))).toMatchInlineSnapshot('"extractParams: { from: \'@sveltekit-i18n/parser-icu\', options: { ignoreTag: true } }, documents: [{ from: \'@sveltekit-i18n/extension-slate\' }, { from: \'@sveltekit-i18n/extension-contentful\' }]"');
+    expect(typegenOptions(settings('cookie', ['html']))).toMatchInlineSnapshot('"extractParams: { from: \'sveltekit-i18n\' }"');
   });
 });

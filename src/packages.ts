@@ -74,7 +74,13 @@ export const FORMATS: Format[] = [
   },
 ];
 
-export type ExtensionId = 'typed-access' | 'html' | 'markdown' | 'stores';
+export type ExtensionId = 'typed-access' | 'html' | 'markdown' | 'slate' | 'portable-text' | 'prosemirror' | 'contentful' | 'stores';
+
+/** The link the demo's document points to, and the text it carries. */
+type Link = { text: string; href: string };
+
+/** A format of `T`, as the demo shows it: its name, and how it writes the demo's link. */
+type Demo<Written> = { name: string; of: (link: Link) => Written };
 
 export type Extension = {
   id: ExtensionId;
@@ -82,21 +88,26 @@ export type Extension = {
   package: Installed;
   /** The local name of the default import. */
   importName: string;
-  /** What goes into `extensions: [ … ]`: `html` and `markdown` are factories. */
+  /** What goes into `extensions: [ … ]`: the formats of `T` are factories of their options. */
   expression: string;
-  /** How the demo page reads the instance once this extension is in the pipe. */
-  demo: 'instance' | 'stores' | 'component';
-  /** A link in the markup the extension renders, for the demo's message. */
-  link?: (text: string, href: string) => string;
+  /** A format of strings: the demo's message, a link in the markup it renders. */
+  markup?: Demo<string>;
+  /**
+   * A structured format: the demo's document, holding the link. Each text
+   * leaf is one message, which the parser reads, and Fluent trims a message's
+   * outer spaces, so the link's text is the one leaf.
+   */
+  document?: Demo<unknown>;
   /** What the prompt shows beside the label. */
   hint?: string;
 };
 
 /**
  * In the order the pipe needs them: `stores` last, as its output is no
- * instance, and `html` or `markdown` after `typed-access`, so it augments that
- * output. Both add a format to one `T`, and together the one applied second
- * needs a `match`, which the add-on does not write, so it sets up one of them.
+ * instance, and the formats of `T` after `typed-access`, so they augment that
+ * output. `html` and `markdown` render strings: together, `markdown` takes
+ * only the keys its `match` names. The structured formats each take the
+ * documents of their own shape without one, so they stand anywhere.
  */
 export const EXTENSIONS: Extension[] = [
   {
@@ -105,7 +116,6 @@ export const EXTENSIONS: Extension[] = [
     package: '@sveltekit-i18n/extension-typed-access',
     importName: 'typedAccess',
     expression: 'typedAccess',
-    demo: 'instance',
   },
   {
     id: 'html',
@@ -113,9 +123,7 @@ export const EXTENSIONS: Extension[] = [
     package: '@sveltekit-i18n/extension-html',
     importName: 'html',
     expression: 'html({ onReport })',
-    demo: 'component',
-    link: (text, href) => `<a href="${href}">${text}</a>`,
-    hint: 'not with markdown',
+    markup: { name: 'HTML', of: ({ text, href }) => `<a href="${href}">${text}</a>` },
   },
   {
     id: 'markdown',
@@ -123,9 +131,76 @@ export const EXTENSIONS: Extension[] = [
     package: '@sveltekit-i18n/extension-markdown',
     importName: 'markdown',
     expression: 'markdown({ onReport })',
-    demo: 'component',
-    link: (text, href) => `[${text}](${href})`,
-    hint: 'not with html',
+    markup: { name: 'Markdown', of: ({ text, href }) => `[${text}](${href})` },
+    hint: 'with html, for the keys under common.markdown',
+  },
+  {
+    id: 'slate',
+    label: 'slate: Slate documents (Strapi\'s Blocks), rendered by <T>',
+    package: '@sveltekit-i18n/extension-slate',
+    importName: 'slate',
+    expression: 'slate({ onReport })',
+    document: {
+      name: 'Slate',
+      of: ({ text, href }) => [
+        { type: 'paragraph', children: [{ type: 'link', url: href, children: [{ type: 'text', text }] }] },
+      ],
+    },
+  },
+  {
+    id: 'portable-text',
+    label: 'portable-text: Portable Text documents (Sanity), rendered by <T>',
+    package: '@sveltekit-i18n/extension-portable-text',
+    importName: 'portableText',
+    expression: 'portableText({ onReport })',
+    document: {
+      name: 'Portable Text',
+      of: ({ text, href }) => [
+        {
+          _type: 'block',
+          style: 'normal',
+          markDefs: [{ _type: 'link', _key: 'docs', href }],
+          children: [{ _type: 'span', text, marks: ['docs'] }],
+        },
+      ],
+    },
+  },
+  {
+    id: 'prosemirror',
+    label: 'prosemirror: ProseMirror documents (Tiptap, Storyblok), rendered by <T>',
+    package: '@sveltekit-i18n/extension-prosemirror',
+    importName: 'prosemirror',
+    expression: 'prosemirror({ onReport })',
+    document: {
+      name: 'ProseMirror',
+      of: ({ text, href }) => ({
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] }] }],
+      }),
+    },
+  },
+  {
+    id: 'contentful',
+    label: 'contentful: Contentful Rich Text documents, rendered by <T>',
+    package: '@sveltekit-i18n/extension-contentful',
+    importName: 'contentful',
+    expression: 'contentful({ onReport })',
+    document: {
+      name: 'Contentful',
+      of: ({ text, href }) => ({
+        nodeType: 'document',
+        data: {},
+        content: [{
+          nodeType: 'paragraph',
+          data: {},
+          content: [{
+            nodeType: 'hyperlink',
+            data: { uri: href },
+            content: [{ nodeType: 'text', value: text, marks: [], data: {} }],
+          }],
+        }],
+      }),
+    },
   },
   {
     id: 'stores',
@@ -133,7 +208,6 @@ export const EXTENSIONS: Extension[] = [
     package: '@sveltekit-i18n/extension-stores',
     importName: 'stores',
     expression: 'stores',
-    demo: 'stores',
   },
 ];
 
