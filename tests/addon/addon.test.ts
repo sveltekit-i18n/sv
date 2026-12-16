@@ -4,8 +4,9 @@ import path from 'node:path';
 import { expect as playwrightExpect, type Page } from '@playwright/test';
 
 import own from '../../package.json' with { type: 'json' };
+import { documentHref } from '../../src/generate.js';
 import addon from '../../src/index.js';
-import { EXTENSIONS, FORMATS } from '../../src/packages.js';
+import { EXTENSIONS, FORMATS, type ExtensionId } from '../../src/packages.js';
 import { read, script, serve, write } from '../setup/project.js';
 import { setupTest } from '../setup/suite.js';
 
@@ -19,7 +20,7 @@ type Case = {
   format?: 'curly' | 'icu' | 'mf2' | 'i18next' | 'fluent';
   routing?: 'cookie' | 'prefix' | 'translated' | 'custom';
   typegen?: boolean;
-  extensions?: ('typed-access' | 'html' | 'markdown' | 'stores')[];
+  extensions?: ExtensionId[];
   /** `kit.paths.base`, set before the add-on runs. */
   base?: string;
   /** Moves the home page under the locale segment after the add-on runs, as its next steps ask. */
@@ -54,6 +55,10 @@ const CASES: Record<string, Case> = {
   mf2: { locales: ['en', 'cs'], format: 'mf2' },
   i18next: { locales: ['en', 'cs'], format: 'i18next' },
   fluent: { locales: ['en', 'cs'], format: 'fluent', extensions: ['markdown'] },
+  combined: { locales: ['en', 'cs'], format: 'icu', extensions: ['html', 'markdown', 'slate'] },
+  structured: { locales: ['en', 'cs'], extensions: ['portable-text', 'prosemirror', 'contentful', 'stores'] },
+  'fluent-documents': { locales: ['en', 'cs'], format: 'fluent', extensions: ['slate', 'portable-text', 'prosemirror', 'contentful'] },
+  'typed-formats': { locales: ['en', 'cs'], extensions: ['typed-access', 'html', 'markdown', 'slate', 'prosemirror'] },
   rtl: { locales: ['en', 'pt-BR', 'ar'] },
 };
 
@@ -255,9 +260,23 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   await expectPage(page.locator('html')).toHaveAttribute('lang', first);
 
   const rich = richOf(extensions);
-  if (rich) {
-    await expectPage(page.locator('p a[href="https://sveltekit-i18n.github.io"]')).toHaveText('the documentation');
+  const chosen = EXTENSIONS.filter(({ id: extension }) => extensions.includes(extension));
+  // Each format of strings renders its own message, which names it.
+  const markups = chosen.flatMap(({ markup }) => (markup ? [markup.name] : []));
+  if (markups.length) {
+    const link = 'a[href="https://sveltekit-i18n.github.io"]';
+    await expectPage(page.locator(`p ${link}`)).toHaveText(markups.map(() => 'the documentation'));
+    await expectPage(page.locator('p').filter({ has: page.locator(link) })).toHaveText(markups.map((name) => `Read the documentation, written in ${name}.`));
   }
+  // Each document renders whole, its link included, and typegen registers it.
+  for (const extension of chosen) {
+    if (!extension.document) continue;
+    await expectPage(page.locator(`a[href="${documentHref(extension)}"]`)).toHaveText(`${extension.document.name} documents`);
+    if (typegen) expect(read(cwd, `${src}/i18n-schema.d.ts`)).toContain(`'common.${extension.id}'`);
+  }
+  // A demo document or message that a format or the parser reports warns in the browser.
+  const quiet = chosen.length > 0 && !probed;
+  if (quiet) expect(warnings).toEqual([]);
 
   if (probed) {
     expect(warnings).toEqual([]);
@@ -364,4 +383,5 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   expect(html).toContain(`lang="${rendered}"`);
   expect(visible(html)).toContain(greeting(rendered));
   if (rendered === 'ar') expect(html).toContain('dir="rtl"');
+  if (quiet) expect(warnings).toEqual([]);
 });

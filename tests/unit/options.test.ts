@@ -29,7 +29,6 @@ describe('options', () => {
     expect(readOptions({ ...defaults, demo: undefined })).toContain('`demo`');
     expect(readOptions({ ...defaults, extensions: 'stores' })).toContain('takes a list');
     expect(readOptions({ ...defaults, extensions: ['router'] })).toContain('Unknown extension router');
-    expect(readOptions({ ...defaults, extensions: ['html', 'markdown'] })).toContain('add the other by hand');
   });
 
   test('extensions land in the order the pipe needs, whatever order they were named in', () => {
@@ -37,6 +36,10 @@ describe('options', () => {
     expect(typeof settings !== 'string' && settings.extensions.map(({ id }) => id)).toEqual(['typed-access', 'html', 'stores']);
     const markdown = readOptions({ ...defaults, extensions: ['stores', 'markdown', 'typed-access'] });
     expect(typeof markdown !== 'string' && markdown.extensions.map(({ id }) => id)).toEqual(['typed-access', 'markdown', 'stores']);
+    // Every format of `T` together: the structured ones take their own documents, wherever they stand.
+    const formats = readOptions({ ...defaults, extensions: ['stores', 'contentful', 'prosemirror', 'portable-text', 'slate', 'markdown', 'html', 'typed-access'] });
+    expect(typeof formats !== 'string' && formats.extensions.map(({ id }) => id))
+      .toEqual(['typed-access', 'html', 'markdown', 'slate', 'portable-text', 'prosemirror', 'contentful', 'stores']);
   });
 });
 
