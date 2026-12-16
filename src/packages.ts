@@ -95,7 +95,8 @@ export type Extension = {
 /**
  * In the order the pipe needs them: `stores` last, as its output is no
  * instance, and `html` or `markdown` after `typed-access`, so it augments that
- * output. Each of those two adds `T`, so an instance takes one of them.
+ * output. Both add a format to one `T`, and together the one applied second
+ * needs a `match`, which the add-on does not write, so it sets up one of them.
  */
 export const EXTENSIONS: Extension[] = [
   {
