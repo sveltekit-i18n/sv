@@ -29,7 +29,7 @@ describe('options', () => {
     expect(readOptions({ ...defaults, demo: undefined })).toContain('`demo`');
     expect(readOptions({ ...defaults, extensions: 'stores' })).toContain('takes a list');
     expect(readOptions({ ...defaults, extensions: ['router'] })).toContain('Unknown extension router');
-    expect(readOptions({ ...defaults, extensions: ['html', 'markdown'] })).toContain('an instance takes one of them');
+    expect(readOptions({ ...defaults, extensions: ['html', 'markdown'] })).toContain('add the other by hand');
   });
 
   test('extensions land in the order the pipe needs, whatever order they were named in', () => {

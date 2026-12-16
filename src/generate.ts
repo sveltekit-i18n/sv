@@ -8,7 +8,7 @@ const quote = (value: string): string => `'${value.replace(/\\/g, '\\\\').replac
 
 const list = (values: string[]): string => `[${values.map(quote).join(', ')}]`;
 
-/** `html` or `markdown`, which renders a message with `T`: an instance takes one of them. */
+/** `html` or `markdown`, which renders a message with `T`: the add-on sets up one of them. */
 const rich = ({ extensions }: Settings) => extensions.find(({ demo }) => demo === 'component');
 
 /** Whether ICU reads `<…>` as text: `html`'s tags, and `markdown`'s autolinks and raw HTML, are not ICU's. */

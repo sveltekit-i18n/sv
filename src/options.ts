@@ -90,7 +90,7 @@ export const readOptions = (input: Record<string, unknown>): Settings | string =
   if (unknown.length) {
     return `Unknown extension ${unknown.map(String).join(', ')}: use ${EXTENSIONS.map(({ id }) => id).join(', ')}, or none.`;
   }
-  if (ids.includes('html') && ids.includes('markdown')) return '`html` and `markdown` each add `T`, so an instance takes one of them: drop either.';
+  if (ids.includes('html') && ids.includes('markdown')) return '`html` and `markdown` share one `T` only with a `match` saying which messages the one applied second renders, which the add-on does not write: set up either, and add the other by hand.';
 
   return {
     locales,
