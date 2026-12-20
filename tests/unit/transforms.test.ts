@@ -40,7 +40,8 @@ export const handle: Handle = async ({ event, resolve }) => resolve(event);
       const handle: Handle = async ({ event, resolve }) => resolve(event);
       const handleAll = sequence(handle, i18nHandle);
 
-      export { handleAll as handle };"
+      export { handleAll as handle };
+      "
     `);
   });
 
@@ -61,7 +62,8 @@ export async function handle({ event, resolve }) {
 
       const handleAll = seq(handle, i18nHandle);
 
-      export { handleAll as handle };"
+      export { handleAll as handle };
+      "
     `);
   });
 
@@ -73,7 +75,8 @@ export async function handle({ event, resolve }) {
       import { handle as originalHandle } from './auth';
 
       export { handleError } from './auth';
-      export const handle = sequence(originalHandle, i18nHandle);"
+      export const handle = sequence(originalHandle, i18nHandle);
+      "
     `);
   });
 
@@ -91,7 +94,8 @@ export const handle = sequence(a);
       const handle = sequence(a);
       const handleAll = sequence(handle, i18nHandle);
 
-      export { handleAll as handle };"
+      export { handleAll as handle };
+      "
     `);
   });
 
@@ -324,7 +328,8 @@ describe('universal hooks', () => {
       export const transport = own;
 
       // Serves each translated pathname from the route of its canonical one.
-      export { reroute } from '#lib/i18n.js';"
+      export { reroute } from '#lib/i18n.js';
+      "
     `);
   });
 
@@ -386,7 +391,8 @@ export const load: LayoutServerLoad = async ({ locals }) => ({ user: locals.user
 
       const ownLoad = (async ({ locals }) => ({ user: locals.user })) satisfies LayoutServerLoad;
 
-      export const load: LayoutServerLoad = async (event) => ({ ...await ownLoad(event) ?? {}, ...await i18nLoad(event) });"
+      export const load: LayoutServerLoad = async (event) => ({ ...await ownLoad(event) ?? {}, ...await i18nLoad(event) });
+      "
     `);
   });
 
@@ -411,7 +417,8 @@ export async function load({ data }) {
 
       	// The layout's own fields win, and \`data.i18n\` stays the instance \`use()\` takes.
       	return { ...i18n, ...own, i18n: i18n.i18n };
-      };"
+      };
+      "
     `);
   });
 
@@ -434,7 +441,8 @@ export async function load({ data }) {
 
       	// The layout's own fields win, and \`data.i18n\` stays the instance \`use()\` takes.
       	return { ...i18n, ...own, i18n: i18n.i18n };
-      };"
+      };
+      "
     `);
     expect(load('export const load = async ({ data }) => ({ ...data, theme: \'dark\' });\n', false, 'js').output).toMatchInlineSnapshot(`
       "import { load as i18nLoad } from '#lib/i18n.js';
@@ -451,7 +459,8 @@ export async function load({ data }) {
 
       	// The layout's own fields win, and \`data.i18n\` stays the instance \`use()\` takes.
       	return { ...i18n, ...own, i18n: i18n.i18n };
-      };"
+      };
+      "
     `);
   });
 
@@ -524,7 +533,7 @@ export async function load({ data }) {
     const { output } = load(`export const load = async () => ({ user: 'Ada' });
 export const prerender = true;
 `, true);
-    expect(output).toMatch(/const ownLoad = [^]*export const prerender = true;\n+export const load: LayoutServerLoad = [^\n]*$/);
+    expect(output).toMatch(/const ownLoad = [^]*export const prerender = true;\n+export const load: LayoutServerLoad = [^\n]*\n$/);
   });
 
   test('leaves the comments of the module where they are, but for the last ones', () => {
@@ -543,10 +552,10 @@ export const config = { runtime: 'nodejs' };
     const chained = load('export const prerender = true; /* Every page,\n   at build time. */ // Static.\nexport const ssr = false; // No server.\n', true).output;
     expect(chained).toContain('export const prerender = true; /* Every page,\n   at build time. */');
     expect(chained).toContain('// Static.\nexport const ssr = false; // No server.');
-    expect(chained).toMatch(/export const load: LayoutServerLoad = i18nLoad;$/);
+    expect(chained).toMatch(/export const load: LayoutServerLoad = i18nLoad;\n$/);
     // What follows the last statement is followed by the new export, as in `hooks.server`.
     expect(load('export const prerender = true;\n// The end.\n', true, 'js').output)
-      .toMatch(/\/\/ The end\.\n\/\*\* @type \{import\('\.\/\$types'\)\.LayoutServerLoad\} \*\/\nexport const load = i18nLoad;$/);
+      .toMatch(/\/\/ The end\.\n\/\*\* @type \{import\('\.\/\$types'\)\.LayoutServerLoad\} \*\/\nexport const load = i18nLoad;\n$/);
   });
 
   test('leaves a module that reads load as it is evaluated alone, saying so', () => {
@@ -684,7 +693,8 @@ describe('root layout', () => {
       	use(() => data);
       </script>
 
-      {@render children()}"
+      {@render children()}
+      "
     `);
   });
 
@@ -706,7 +716,8 @@ describe('root layout', () => {
       	use(() => pageData);
       </script>
 
-      {@render children()}"
+      {@render children()}
+      "
     `);
   });
 
@@ -727,7 +738,8 @@ describe('root layout', () => {
       	use(() => props.data);
       </script>
 
-      {@render props.children()}"
+      {@render props.children()}
+      "
     `);
   });
 
@@ -897,7 +909,8 @@ export const params = defineParams({
       export const params = defineParams({
       	slug: (param) => param,
       	locale: (param) => isPrefixed(param) ? param : undefined
-      });"
+      });
+      "
     `);
   });
 
