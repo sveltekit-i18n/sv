@@ -187,7 +187,7 @@ const verdict = [
   ...missing.map(({ id }) => `- **Missing on head:** ${id}.`),
   slowed.length ? `- **${slowed.length} time${slowed.length === 1 ? '' : 's'} slower by more than ${100 * FAILING}%**, the whole interval above zero at ${FAILING_CONFIDENCE}% confidence too.` : '',
   compared && !failed.head.size ? '- The job fails on the comparison unless the PR carries the `bench-accepted` label.' : '',
-  review.length ? `- ${review.length} row${review.length === 1 ? '' : 's'} to review: a size that grew, or a time slower by ${100 * THRESHOLD}% or more, its whole interval above zero. None of them fails the job.` : '',
+  review.length ? `- ${review.length} row${review.length === 1 ? '' : 's'} to review: a size that grew, or any other time slower by ${100 * THRESHOLD}% or more, its whole interval above zero. None of them fails the job.` : '',
 ].filter(Boolean);
 
 const installs = subjects.map((subject) => `${['sv', '@sveltejs/sv-utils'].map((dependency) => `\`${dependency}\` ${version(subject, dependency)}`).join(' and ')}${args.compare ? ` on ${subject === 'head' ? 'this branch' : 'the base'}` : ''}`).join('; ');
