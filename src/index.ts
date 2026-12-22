@@ -161,6 +161,10 @@ const guarded = (path: string, transform: TransformFn): TransformFn => (content)
   }
 };
 
+const CHECK_SCRIPT = 'check:i18n';
+// Not `check`, which compares the artifact with the catalogues: git ignores the artifact, so a fresh clone has none.
+const CHECK_COMMAND = 'sveltekit-i18n-typegen generate --strict';
+
 /** Creates a file the project lacks; one it has already is kept as it is. */
 const create = (text: () => string) => (content: string): string | false => (content.trim() ? false : text());
 
@@ -383,6 +387,18 @@ export default defineAddon({
       }, { onError: () => skipper(path)(UNPARSED) }));
     }
 
+    if (typegen) {
+      sv.file(file.package, transforms.json<{ scripts?: Record<string, string> }>(({ data }) => {
+        const scripts = data.scripts ?? {};
+        const own = scripts[CHECK_SCRIPT];
+        if (own === undefined) {
+          data.scripts = { ...scripts, [CHECK_SCRIPT]: CHECK_COMMAND };
+          return;
+        }
+        if (own !== CHECK_COMMAND) report.notes.push(`The project has a \`${CHECK_SCRIPT}\` script of its own, which was left alone. To check the translations, run \`npx ${CHECK_COMMAND}\`.`);
+        return false;
+      }));
+    }
     if (typegen && !src.known) {
       report.notes.push(`The add-on cannot read \`files.src\` of Kit's options without running the config, so typegen's plugin is not in the Vite config: its artifact has to land under \`files.src\`, where the project's \`tsconfig.json\` includes it. Add \`typegen({ config: '${i18nPath}', ${typegenOptions(settings)}, outFile: '<files.src>/i18n-schema.d.ts' })\` from \`@sveltekit-i18n/typegen\` after \`sveltekit()\`, and that path to \`.gitignore\`.`);
     }
