@@ -11,8 +11,9 @@
 //   --write           writes BENCH.md from this tree's rows
 //
 // It exits with 1 when a project of this tree failed, and with 2 when only the
-// comparison failed: a row of the base is missing from this tree, or a project
-// of the base failed. The `bench-accepted` label lets the second pass in CI.
+// comparison failed: a time is surely slower by more than 10%, a row of the
+// base is missing from this tree, or a project of the base failed. The
+// `bench-accepted` label lets the second pass in CI.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, platform } from 'node:os';
@@ -23,7 +24,7 @@ import { parseArgs } from 'node:util';
 import { create } from 'sv';
 
 import { CASES, makeFixtures, type CaseId } from './cases.ts';
-import { change, CONFIDENCE, flagOf, formatInterval, intervalOf, median, NOTICEABLE, spreadOf, THRESHOLD, type Kind } from './compare.ts';
+import { change, CONFIDENCE, FAILING, FAILING_CONFIDENCE, flagOf, formatInterval, intervalOf, median, NOTICEABLE, spreadOf, THRESHOLD, type Kind } from './compare.ts';
 import type { Row } from './collect.ts';
 
 type Subject = 'master' | 'head';
@@ -158,6 +159,7 @@ const compare = (id: string): Line => {
 const ids = [...new Set([...measured.head.keys(), ...measured.master.keys()])];
 const lines = KINDS.flatMap((kind) => ids.map(compare).filter((line) => line.kind === kind));
 
+const slowed = lines.filter(({ flag }) => flag === 'slower, fails');
 const missing = lines.filter(({ flag }) => flag === 'missing');
 const review = lines.filter(({ flag }) => flag.endsWith('review'));
 
@@ -176,13 +178,14 @@ const table = args.compare
     ...lines.map((line) => `| ${cell(line.id)} | ${line.kind} | ${value(line.head)} | ${line.head ? spread(line.head) : ''} |`),
   ];
 
-const compared = failed.master.size + missing.length;
+const compared = failed.master.size + missing.length + slowed.length;
 
 const verdict = [
   ...[...failed.head].map((project) => `- **Failed:** the ${project} project of this branch. The job fails.`),
   ...[...failed.master].map((project) => `- **Failed on the base:** the ${project} project; its rows hold only the samples it completed, and a row it did not measure reads n/a.`),
   ...subjects.flatMap((subject) => [...hung[subject]].map(([project, sample]) => `- **Ended by a signal${subject === 'master' ? ' on the base' : ''}:** the ${project} project${where(project, sample)}.`)),
   ...missing.map(({ id }) => `- **Missing on head:** ${id}.`),
+  slowed.length ? `- **${slowed.length} time${slowed.length === 1 ? '' : 's'} slower by more than ${100 * FAILING}%**, the whole interval above zero at ${FAILING_CONFIDENCE}% confidence too.` : '',
   compared && !failed.head.size ? '- The job fails on the comparison unless the PR carries the `bench-accepted` label.' : '',
   review.length ? `- ${review.length} row${review.length === 1 ? '' : 's'} to review: a size that grew, or a time slower by ${100 * THRESHOLD}% or more, its whole interval above zero. None of them fails the job.` : '',
 ].filter(Boolean);
