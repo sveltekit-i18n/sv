@@ -53,8 +53,9 @@ points to, which every generated import goes through, or to `lib` under
 `files.src` when the project maps no `#lib/*` yet.
 
 - `package.json`: the packages of the format, the extensions you chose and,
-  with `typegen`, `@sveltekit-i18n/typegen` as a dev dependency. It also adds
-  the `#lib` and `#lib/*` entries of `imports` the project lacks.
+  with `typegen`, `@sveltekit-i18n/typegen` as a dev dependency and the
+  `check:i18n` script described below. It also adds the `#lib` and `#lib/*`
+  entries of `imports` the project lacks.
 - `src/lib/translations/<locale>/common.json`: a message for each locale.
 - `src/lib/i18n.ts`: the config and its loaders, and `handle`, `load`, `use`
   and `get` from `defineI18n`. All logs and reports go to one `logger`,
@@ -94,7 +95,13 @@ points to, which every generated import goes through, or to `lib` under
 - With `typegen`: the plugin in `vite.config.ts`, with the document detectors
   of the rich-text extensions you chose in `documents`, and
   `src/i18n-schema.d.ts` in `.gitignore`. Under another `files.src`, the plugin's `outFile` names the
-  artifact there, inside the program `tsconfig.json` includes.
+  artifact there, inside the program `tsconfig.json` includes. The
+  `check:i18n` script in `package.json` runs
+  `sveltekit-i18n-typegen generate --strict`: it generates the types without
+  a build and fails on any
+  [diagnostic](https://github.com/sveltekit-i18n/typegen#diagnostics), such as
+  a key a locale lacks. Nothing runs it for you: call it in CI before
+  `check`, or by hand. A `check:i18n` script the project has already is kept.
 - With `demo`: the page, and its link in sv's list of demos. It renders a
   message through each format of `T` you chose, and a document through each
   rich-text extension, from `common.json`.

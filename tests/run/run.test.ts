@@ -373,6 +373,36 @@ describe('leaves a file alone, and says so', () => {
     expect(read(plain, '.gitignore')).toContain('src/i18n-schema.d.ts');
   });
 
+  test('adds the `check:i18n` script with typegen, beside the scripts the project has', async () => {
+    const scripts = (cwd: string) => (JSON.parse(read(cwd, 'package.json')) as { scripts?: Record<string, string> }).scripts;
+    const set = (value: Record<string, string> | undefined) => (dir: string): void => edit(dir, 'package.json', (content) => (
+      JSON.stringify({ ...JSON.parse(content) as object, scripts: value }, null, 2)
+    ));
+    const command = 'sveltekit-i18n-typegen generate --strict';
+
+    const cwd = project('script');
+    const before = scripts(cwd);
+    expect(await run(cwd, DEFAULTS)).toBe('success');
+    expect(scripts(cwd)).toEqual({ ...before, 'check:i18n': command });
+    expect(nextSteps(DEFAULTS).join('\n')).not.toContain('check:i18n');
+
+    const without = project('script-no-typegen');
+    expect(await run(without, { ...DEFAULTS, typegen: false })).toBe('success');
+    expect(scripts(without)).toEqual(before);
+
+    const bare = project('script-none', set(undefined));
+    expect(await run(bare, DEFAULTS)).toBe('success');
+    expect(scripts(bare)).toEqual({ 'check:i18n': command });
+
+    // One of the project's own is kept, an empty one too, and what it would have run is named.
+    for (const own of ['node check.js', '']) {
+      const kept = project('script-own', set({ 'check:i18n': own }));
+      expect(await run(kept, DEFAULTS)).toBe('success');
+      expect(scripts(kept)).toEqual({ 'check:i18n': own });
+      expect(nextSteps(DEFAULTS).join('\n')).toContain(`run \`npx ${command}\``);
+    }
+  });
+
   test('writes the lib modules where `#lib` maps, else under `files.src`', async () => {
     const prefix = { ...DEFAULTS, locales: 'en,cs', routing: 'prefix' };
 
