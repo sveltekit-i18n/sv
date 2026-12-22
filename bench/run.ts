@@ -23,7 +23,7 @@ import { parseArgs } from 'node:util';
 import { create } from 'sv';
 
 import { CASES, makeFixtures, type CaseId } from './cases.ts';
-import { change, flagOf, median, spreadOf, THRESHOLD, type Kind } from './compare.ts';
+import { change, CONFIDENCE, flagOf, formatInterval, intervalOf, median, NOTICEABLE, spreadOf, THRESHOLD, type Kind } from './compare.ts';
 import type { Row } from './collect.ts';
 
 type Subject = 'master' | 'head';
@@ -135,22 +135,24 @@ const format = (value: number, unit: string) => {
 
 const spread = ({ values, unit }: Measured) => (values.length > 1 ? spreadOf(values).map((bound) => format(bound, unit)).join(' to ') : '');
 
-type Line = { id: string; kind: Kind; master?: Measured; head?: Measured; flag: string; delta: string };
+type Line = { id: string; kind: Kind; master?: Measured; head?: Measured; flag: string; delta: string; interval: string };
 
 const compare = (id: string): Line => {
   const master = measured.master.get(id);
   const head = measured.head.get(id);
   const kind = (head ?? master)!.kind;
 
-  if (!head) return { id, kind, master, flag: 'missing', delta: '' };
+  if (!head) return { id, kind, master, flag: 'missing', delta: '', interval: '' };
 
-  if (!master) return { id, kind, head, flag: args.compare ? 'new' : '', delta: '' };
+  if (!master) return { id, kind, head, flag: args.compare ? 'new' : '', delta: '', interval: '' };
 
   const [from, to] = [median(master.values), median(head.values)];
   const share = change(from, to);
   const delta = from === to ? '0' : `${to > from ? '+' : ''}${format(to - from, head.unit)}${Number.isFinite(share) ? ` (${to > from ? '+' : ''}${(100 * share).toFixed(1)}%)` : ''}`;
 
-  return { id, kind, master, head, delta, flag: flagOf(kind, master.values, head.values) };
+  const interval = kind === 'time' ? intervalOf(kind, master.values, head.values) : undefined;
+
+  return { id, kind, master, head, delta, interval: interval ? formatInterval(kind, head.unit, interval) : '', flag: flagOf(kind, master.values, head.values) };
 };
 
 const ids = [...new Set([...measured.head.keys(), ...measured.master.keys()])];
@@ -164,9 +166,9 @@ const value = (entry?: Measured) => (entry ? format(median(entry.values), entry.
 
 const table = args.compare
   ? [
-    '| Row | Kind | Master | Head | Delta | Spread (master; head) | Flag |',
+    `| Row | Kind | Master | Head | Delta | ${CONFIDENCE}% interval | Flag |`,
     '| --- | --- | ---: | ---: | ---: | --- | --- |',
-    ...lines.map((line) => `| ${cell(line.id)} | ${line.kind} | ${value(line.master)} | ${value(line.head)} | ${line.delta} | ${line.kind === 'time' ? [line.master, line.head].map((entry) => (entry ? spread(entry) : 'n/a')).join('; ') : ''} | ${line.flag} |`),
+    ...lines.map((line) => `| ${cell(line.id)} | ${line.kind} | ${value(line.master)} | ${value(line.head)} | ${line.delta} | ${line.interval} | ${line.flag} |`),
   ]
   : [
     '| Row | Kind | Value | Spread |',
@@ -182,12 +184,17 @@ const verdict = [
   ...subjects.flatMap((subject) => [...hung[subject]].map(([project, sample]) => `- **Ended by a signal${subject === 'master' ? ' on the base' : ''}:** the ${project} project${where(project, sample)}.`)),
   ...missing.map(({ id }) => `- **Missing on head:** ${id}.`),
   compared && !failed.head.size ? '- The job fails on the comparison unless the PR carries the `bench-accepted` label.' : '',
-  review.length ? `- ${review.length} row${review.length === 1 ? '' : 's'} to review: a size that grew, or a time beyond its spread by ${100 * THRESHOLD}% or more. None of them fails the job.` : '',
+  review.length ? `- ${review.length} row${review.length === 1 ? '' : 's'} to review: a size that grew, or a time slower by ${100 * THRESHOLD}% or more, its whole interval above zero. None of them fails the job.` : '',
 ].filter(Boolean);
 
 const installs = subjects.map((subject) => `${['sv', '@sveltejs/sv-utils'].map((dependency) => `\`${dependency}\` ${version(subject, dependency)}`).join(' and ')}${args.compare ? ` on ${subject === 'head' ? 'this branch' : 'the base'}` : ''}`).join('; ');
 
-const environment = `Node ${process.version}, ${platform()} ${arch()}; ${installs}. A time is the first call in a process of its own, as \`sv\` makes it, and the median of ${samples} process${samples === 1 ? '' : 'es'}${args.compare ? ' per side' : ''}; a spread leaves out the lowest and the highest quarter of them, rounded down.`;
+// How to read the column beside a figure: the interval of a change, or the
+// spread of this tree's samples.
+const noise = `. An interval holds the change at ${CONFIDENCE}% confidence, read off the differences between every sample of one side and every sample of the other; a row whose interval holds zero, or a time whose median moved by less than ${100 * NOTICEABLE}%, is \`within noise\`.`;
+const spreads = '; a spread leaves out the lowest and the highest quarter of them, rounded down.';
+
+const environment = `Node ${process.version}, ${platform()} ${arch()}; ${installs}. A time is the first call in a process of its own, as \`sv\` makes it, and the median of ${samples} process${samples === 1 ? '' : 'es'}${args.compare ? ' per side' : ''}${args.compare ? noise : spreads}`;
 
 const report = [
   `<!-- bench:${name} -->`,
@@ -196,7 +203,7 @@ const report = [
   args.compare ? 'This branch against its base.' : 'This tree.',
   environment,
   '',
-  ...(verdict.length ? [...verdict, ''] : args.compare ? [`No size grew, and no time rose beyond its spread by ${100 * THRESHOLD}% or more.`, ''] : []),
+  ...(verdict.length ? [...verdict, ''] : args.compare ? [`No size grew, and no time is slower by ${100 * THRESHOLD}% or more beyond noise.`, ''] : []),
   ...table,
   '',
 ].join('\n');

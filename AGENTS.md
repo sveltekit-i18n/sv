@@ -162,8 +162,9 @@ its base. It reads rows as base's benchmark does (base's §4): a project of the
 branch that fails fails the job; a row of the base the branch lacks or a
 project of the base that failed fails it unless the pull request carries the
 `bench-accepted` label (`bench-label.yml` re-runs the job when the label
-changes); and a size that grew and a time beyond its spread by 5% or more are
-flagged for review. `publish.yml` writes `BENCH.md` into the release commit.
+changes); and a size that grew and a time slower by 5% or more beyond noise are
+flagged for review. `bench/compare.ts` reads the rows, a copy of base's, byte
+for byte. `publish.yml` writes `BENCH.md` into the release commit.
 
 - **It measures what a user waits on: one `npx sv add` per project.** The
   rows are the bytes of the bundle and of the tarball `sv` downloads, the
