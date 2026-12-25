@@ -99,9 +99,12 @@ points to, which every generated import goes through, or to `lib` under
   `check:i18n` script in `package.json` runs
   `sveltekit-i18n-typegen generate --strict`: it generates the types without
   a build and fails on any
-  [diagnostic](https://github.com/sveltekit-i18n/typegen#diagnostics), such as
-  a key a locale lacks. Nothing runs it for you: call it in CI before
-  `check`, or by hand. A `check:i18n` script the project has already is kept.
+  [diagnostic](https://github.com/sveltekit-i18n/typegen#diagnostics-1), such as
+  a key a locale lacks or, but with i18next, a plural branch its language
+  needs. Czech needs `many` too, for fractions: typegen's
+  [`diagnostics`](https://github.com/sveltekit-i18n/typegen#diagnostics)
+  option turns a check off or leaves keys out. Nothing runs the script for
+  you: call it in CI before `check`, or by hand. A `check:i18n` script the project has already is kept.
 - With `demo`: the page, and its link in sv's list of demos. It renders a
   message through each format of `T` you chose, and a document through each
   rich-text extension, from `common.json`.
