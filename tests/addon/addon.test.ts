@@ -206,6 +206,15 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   expect(read(cwd, `${src}/app.html`)).toMatch(/<html[^>]* lang="%lang%" dir="%dir%"/);
   if (typegen) expect(read(cwd, '.gitignore')).toContain(`${src}/i18n-schema.d.ts`);
 
+  // On the messages the add-on wrote, before a probe adds its own to one locale, and
+  // before a build: on a fresh clone the artifact git ignores is missing.
+  const artifact = `${src}/i18n-schema.d.ts`;
+  if (typegen) {
+    await script(cwd, 'check:i18n');
+    expect(read(cwd, artifact)).toContain("'common.greeting'");
+    fs.rmSync(path.join(cwd, artifact));
+  }
+
   // The defaults report through `console`; the extensions, `html` or `markdown` among them, through a replaced logger.
   const probed = type === 'defaults' || type === 'extensions' || type === 'markdown';
   const marked = type !== 'defaults';
@@ -242,7 +251,7 @@ test.concurrent.for(testCases)('sveltekit-i18n $kind.type $variant', async (test
   });
 
   await script(cwd, 'build');
-  if (typegen) expect(read(cwd, `${src}/i18n-schema.d.ts`)).toContain("'common.greeting'");
+  if (typegen) expect(read(cwd, artifact)).toContain("'common.greeting'");
   if (src !== 'src') expect(fs.existsSync(path.join(cwd, 'src')), 'src').toBe(false);
   await script(cwd, 'check');
 
