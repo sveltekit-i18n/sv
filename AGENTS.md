@@ -133,8 +133,9 @@ Issues for this repo live in the `lib` tracker.
 ## Tests
 
 - The matrix and the merge suite build real apps: `sv/testing` copies a
-  template per case, runs the add-on, installs with pnpm, and the test builds,
-  runs `svelte-check` and serves the app to Chromium through `serve()`, which
+  template per case, runs the add-on, installs with pnpm, and the test runs
+  `check:i18n` where the case has typegen, in the matrix alone, builds, runs
+  `svelte-check` and serves the app to Chromium through `serve()`, which
   fails a case on an error the page throws or logs. Not `sv`'s
   `prepareServer`: it runs the preview through pnpm, stops that after a
   minute and leaves Vite running.
