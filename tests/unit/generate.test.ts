@@ -236,7 +236,11 @@ describe('formats of T', () => {
   });
 
   test('typegen reads the documents of the structured formats', () => {
-    expect(typegenOptions(settings('cookie', ['markdown', 'slate', 'contentful'], 'icu'))).toMatchInlineSnapshot('"extractParams: { from: \'@sveltekit-i18n/parser-icu\', options: { ignoreTag: true } }, documents: [{ from: \'@sveltekit-i18n/extension-slate\' }, { from: \'@sveltekit-i18n/extension-contentful\' }]"');
-    expect(typegenOptions(settings('cookie', ['html']))).toMatchInlineSnapshot('"extractParams: { from: \'sveltekit-i18n\' }"');
+    expect(typegenOptions(settings('cookie', ['markdown', 'slate', 'contentful'], 'icu'))).toMatchInlineSnapshot('"extractParams: { from: \'@sveltekit-i18n/parser-icu\', options: { ignoreTag: true } }, extractSelectors: { from: \'@sveltekit-i18n/parser-icu\', options: { ignoreTag: true } }, documents: [{ from: \'@sveltekit-i18n/extension-slate\' }, { from: \'@sveltekit-i18n/extension-contentful\' }]"');
+    expect(typegenOptions(settings('cookie', ['html']))).toMatchInlineSnapshot('"extractParams: { from: \'sveltekit-i18n\' }, extractSelectors: { from: \'sveltekit-i18n\' }"');
+  });
+
+  test('typegen reads the selectors only through a parser that ships an extractor', () => {
+    expect(typegenOptions(settings('cookie', [], 'i18next'))).toMatchInlineSnapshot('"extractParams: { from: \'@sveltekit-i18n/parser-i18next\' }"');
   });
 });

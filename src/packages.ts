@@ -22,6 +22,8 @@ export type Format = {
   from: string;
   /** Whether the config states `parser`; `sveltekit-i18n` fills the slot itself. */
   parser: boolean;
+  /** Whether `from` ships `extractSelectorsFactory`, which typegen checks the plural branches through. */
+  selectors: boolean;
   /** The greeting, in the format's syntax, with `name` as its parameter. */
   greeting: (text: string) => string;
 };
@@ -34,6 +36,7 @@ export const FORMATS: Format[] = [
     kit: 'sveltekit-i18n/kit',
     from: 'sveltekit-i18n',
     parser: false,
+    selectors: true,
     greeting: (text) => `${text}, {{name}}!`,
   },
   {
@@ -43,6 +46,7 @@ export const FORMATS: Format[] = [
     kit: '@sveltekit-i18n/base/kit',
     from: '@sveltekit-i18n/parser-icu',
     parser: true,
+    selectors: true,
     greeting: (text) => `${text}, {name}!`,
   },
   {
@@ -52,6 +56,7 @@ export const FORMATS: Format[] = [
     kit: '@sveltekit-i18n/base/kit',
     from: '@sveltekit-i18n/parser-mf2',
     parser: true,
+    selectors: true,
     greeting: (text) => `${text}, {$name}!`,
   },
   {
@@ -61,6 +66,7 @@ export const FORMATS: Format[] = [
     kit: '@sveltekit-i18n/base/kit',
     from: '@sveltekit-i18n/parser-i18next',
     parser: true,
+    selectors: false,
     greeting: (text) => `${text}, {{name}}!`,
   },
   {
@@ -70,6 +76,7 @@ export const FORMATS: Format[] = [
     kit: '@sveltekit-i18n/base/kit',
     from: '@sveltekit-i18n/parser-fluent',
     parser: true,
+    selectors: true,
     greeting: (text) => `${text}, { $name }!`,
   },
 ];

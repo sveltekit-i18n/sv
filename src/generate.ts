@@ -52,20 +52,24 @@ const ignoreTag = (settings: Settings): boolean => settings.format.id === 'icu' 
 /** The parser's options. */
 const parserOptions = (settings: Settings): string => (ignoreTag(settings) ? '{ onReport, ignoreTag: true }' : '{ onReport }');
 
-/** What typegen's `extractParams` gets: the parser's package, and the parser's options where they change what a message names. */
-const extractParams = (settings: Settings): string => {
+/** What typegen's `extractParams` and `extractSelectors` get: the parser's package, and the parser's options where they change what a message names. */
+const extractor = (settings: Settings): string => {
   const options = ignoreTag(settings) ? ', options: { ignoreTag: true }' : '';
   return `{ from: ${quote(settings.format.from)}${options} }`;
 };
 
 /**
- * typegen's options past `config`: `extractParams`, and the detectors of the
- * structured formats in `documents`, without which a document's key is no key
- * of `T`'s.
+ * typegen's options past `config`: `extractParams`, `extractSelectors` where
+ * the parser ships one, and the detectors of the structured formats in
+ * `documents`, without which a document's key is no key of `T`'s.
  */
 export const typegenOptions = (settings: Settings): string => {
   const documents = settings.extensions.filter(({ document }) => document);
-  return `extractParams: ${extractParams(settings)}${documents.length ? `, documents: [${documents.map((extension) => `{ from: ${quote(extension.package)} }`).join(', ')}]` : ''}`;
+  return [
+    `extractParams: ${extractor(settings)}`,
+    ...(settings.format.selectors ? [`extractSelectors: ${extractor(settings)}`] : []),
+    ...(documents.length ? [`documents: [${documents.map((extension) => `{ from: ${quote(extension.package)} }`).join(', ')}]`] : []),
+  ].join(', ');
 };
 
 /** A locale to name in a comment's example path. */
