@@ -14,11 +14,12 @@ export const write = (cwd: string, file: string, content: string): void => {
 };
 
 /**
- * Runs one of the project's scripts, `build` or `check` (svelte-kit sync and
- * svelte-check), failing with its output. It never blocks: the cases run
- * concurrently, and each one's browser waits on the event loop.
+ * Runs one of the project's scripts, `build`, `check` (svelte-kit sync and
+ * svelte-check) or `check:i18n` (typegen, strict), failing with its output. It
+ * never blocks: the cases run concurrently, and each one's browser waits on the
+ * event loop.
  */
-export const script = async (cwd: string, name: 'build' | 'check'): Promise<void> => {
+export const script = async (cwd: string, name: 'build' | 'check' | 'check:i18n'): Promise<void> => {
   try {
     await promisify(execFile)('pnpm', ['run', name], { cwd, encoding: 'utf8' });
   } catch (error) {
